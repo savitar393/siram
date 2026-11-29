@@ -1,4 +1,4 @@
-name: bnpb-rag-starter
+name: siram
 services:
   qdrant:
     image: docker.io/qdrant/qdrant:v1.20.2-gpu-nvidia
