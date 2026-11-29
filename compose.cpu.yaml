@@ -1,0 +1,22 @@
+name: bnpb-rag-starter
+services:
+  qdrant:
+    image: docker.io/qdrant/qdrant:v1.20.2
+    ports:
+      - "6333:6333"
+    volumes:
+      - ./qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+  ollama:
+    image: docker.io/ollama/ollama:0.40.19
+    ports:
+      - "11434:11434"
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_MODELS: "/root/models"
+    volumes:
+      - ./ollama_data:/root/.ollama
+      - ./models/:/root/models
+    restart: unless-stopped

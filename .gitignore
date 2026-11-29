@@ -13,4 +13,5 @@ build/
 dist/
 .pytest_cache/
 .ipynb_checkpoints/
-
+ollama_data/
+qdrant_data/
