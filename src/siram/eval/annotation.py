@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import random
 import re
 from collections import Counter, defaultdict
@@ -530,6 +531,89 @@ def build_blind_annotation_worksheets(
         "annotator_B_path": str(path_b),
         "guideline_path": str(guideline_path),
     }
+
+
+FULL_PASSAGE_FIELDNAMES = [
+    "item_id",
+    "query_id",
+    "doc_id",
+    "version",
+    "effective_date",
+    "kode_mk",
+    "nama_mk",
+    "section",
+    "char_count",
+    "passage_full",
+]
+
+
+def load_full_passages(
+    worksheet_csv_path: Union[str, Path],
+    corpus_path: Union[str, Path],
+    item_ids: Optional[Sequence[str]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Ambil teks seksi LENGKAP (tanpa pemotongan snippet) untuk baris worksheet anotasi.
+    Hanya membaca worksheet dan korpus; tidak mengubah file apa pun.
+    """
+    rows = _read_csv(Path(worksheet_csv_path))
+    wanted = {i.strip() for i in item_ids} if item_ids else None
+    if wanted is not None:
+        rows = [r for r in rows if r["item_id"].strip() in wanted]
+        missing = wanted - {r["item_id"].strip() for r in rows}
+        if missing:
+            raise ValueError(f"item_id tidak ditemukan di worksheet: {sorted(missing)}")
+
+    rows = [r for r in rows if r.get("doc_id", "").strip()]
+    needed_docs = {r["doc_id"].strip() for r in rows}
+    docs: Dict[str, Dict[str, Any]] = {}
+    with Path(corpus_path).open("r", encoding="utf-8") as f:
+        for line in f:
+            if not needed_docs - set(docs):
+                break
+            line = line.strip()
+            if not line:
+                continue
+            rec = json.loads(line)
+            if rec["doc_id"] in needed_docs:
+                docs[rec["doc_id"]] = {
+                    "sections": rec.get("sections", {}),
+                    "core_text": rec.get("core_text", ""),
+                }
+
+    result: List[Dict[str, Any]] = []
+    for r in rows:
+        doc = docs.get(r["doc_id"].strip())
+        if doc is None:
+            text = "(dokumen tidak ditemukan di korpus)"
+        else:
+            sec = r.get("section", "").strip()
+            text = doc["sections"].get(sec) or doc["core_text"]
+        result.append(
+            {
+                "item_id": r["item_id"].strip(),
+                "query_id": r["query_id"].strip(),
+                "doc_id": r["doc_id"].strip(),
+                "version": r.get("version", ""),
+                "effective_date": r.get("effective_date", ""),
+                "kode_mk": r.get("kode_mk", ""),
+                "nama_mk": r.get("nama_mk", ""),
+                "section": r.get("section", ""),
+                "char_count": len(text),
+                "passage_full": text,
+            }
+        )
+    return result
+
+
+def export_full_passages_csv(
+    worksheet_csv_path: Union[str, Path],
+    corpus_path: Union[str, Path],
+    output_csv_path: Union[str, Path],
+) -> Path:
+    """Ekspor teks seksi lengkap semua baris worksheet ke satu CSV terpisah (worksheet tidak disentuh)."""
+    passages = load_full_passages(worksheet_csv_path, corpus_path)
+    return _write_csv(passages, FULL_PASSAGE_FIELDNAMES, Path(output_csv_path))
 
 
 def compute_cohens_kappa(

@@ -20,7 +20,9 @@ from siram.config import (
 from siram.eval.annotation import (
     adjudicate_annotations,
     build_blind_annotation_worksheets,
+    export_full_passages_csv,
     generate_query_draft,
+    load_full_passages,
     lock_benchmark_splits,
 )
 from siram.eval.benchmark import (
@@ -416,6 +418,26 @@ def cmd_benchmark_pool(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_benchmark_show_passage(args: argparse.Namespace) -> int:
+    passages = load_full_passages(args.worksheet, args.corpus_path, item_ids=args.item_id)
+    for p in passages:
+        print("=" * 78)
+        print(
+            f"{p['item_id']} | {p['query_id']} | {p['kode_mk']} - {p['nama_mk']} | "
+            f"versi={p['version']} | efektif={p['effective_date']} | seksi={p['section']} | "
+            f"{p['char_count']} karakter"
+        )
+        print("-" * 78)
+        print(p["passage_full"])
+    return 0
+
+
+def cmd_benchmark_export_passages(args: argparse.Namespace) -> int:
+    out = export_full_passages_csv(args.worksheet, args.corpus_path, args.output_csv)
+    print(f"Teks lengkap diekspor ke: {out} (worksheet tidak diubah)")
+    return 0
+
+
 def cmd_benchmark_adjudicate(args: argparse.Namespace) -> int:
     report = adjudicate_annotations(
         annotator_a_csv=args.annotator_a,
@@ -548,6 +570,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_b_pool.add_argument("--top-k", type=int, default=3, help="Jumlah kandidat dokumen per query (default: 3)")
     p_b_pool.add_argument("--snippet-chars", type=int, default=800)
     p_b_pool.set_defaults(func=cmd_benchmark_pool)
+
+    p_b_show = bench_sub.add_parser("show-passage", help="Tampilkan teks seksi lengkap untuk item_id (read-only)")
+    p_b_show.add_argument("--item-id", nargs="+", required=True, help="Satu atau lebih item_id, mis. ITEM_0001")
+    p_b_show.add_argument("--worksheet", type=str, default="data/benchmark/annotator_A.csv")
+    p_b_show.add_argument("--corpus-path", type=str, default="data/processed/corpus_structured.jsonl")
+    p_b_show.set_defaults(func=cmd_benchmark_show_passage)
+
+    p_b_exp = bench_sub.add_parser("export-passages", help="Ekspor teks seksi lengkap semua item ke CSV (read-only)")
+    p_b_exp.add_argument("--worksheet", type=str, default="data/benchmark/annotator_A.csv")
+    p_b_exp.add_argument("--corpus-path", type=str, default="data/processed/corpus_structured.jsonl")
+    p_b_exp.add_argument("--output-csv", type=str, default="data/benchmark/passages_full.csv")
+    p_b_exp.set_defaults(func=cmd_benchmark_export_passages)
 
     p_b_adj = bench_sub.add_parser("adjudicate", help="Hitung Cohen's Kappa & buat disagreement_log.csv dari A vs B")
     p_b_adj.add_argument("--annotator-a", type=str, default="data/benchmark/annotator_A.csv")
