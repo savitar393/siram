@@ -6,23 +6,21 @@ build-backend = "setuptools.build_meta"
 name = "siram"
 version = "0.1.0"
 description = "SIRAM: Sistem Informasi Rencana Akademik Mahasiswa - Pipeline Data Engineering, Retrieval, dan Evaluasi IR"
-requires-python = ">=3.10"
+requires-python = "==3.12.*"
 dependencies = [
-    "chromadb",
-    "matplotlib",
-    "numpy",
-    "pandas",
-    "pymupdf",
-    "pypdf",
-    "rank-bm25",
-    "sentence-transformers",
-    "tqdm",
+  "chromadb",
+  "matplotlib",
+  "numpy",
+  "pandas",
+  "pymupdf",
+  "pypdf",
+  "rank-bm25",
+  "sentence-transformers",
+  "tqdm",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest",
-]
+dev = ["pytest"]
 
 [project.scripts]
 siram = "siram.cli:main"
