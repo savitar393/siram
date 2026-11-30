@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-11-30T14:05:12.318064",
+  "annotation_rule_version": "1.0",
+  "corpus_sha256": "7ff5ee3d752d7ba1ef3655de4f0bd7ea648771747c1893526e71deb0af445198",
+  "random_seed": 42,
+  "total_queries": 100,
+  "total_qrels": 300,
+  "adjudicated_conflicts": 57,
+  "files": {
+    "train": {
+      "file": "benchmark_train.jsonl",
+      "sha256": "ed07575bf71ca9543b31f7e77a1ab80418957bc673cede21252153604dd84586",
+      "count": 16,
+      "slice_distribution": {
+        "easy": 4,
+        "multi_hop": 4,
+        "temporal_conflict": 4,
+        "unanswerable": 4
+      },
+      "answerability_distribution": {
+        "answerable": 12,
+        "unanswerable": 4
+      }
+    },
+    "dev": {
+      "file": "benchmark_dev.jsonl",
+      "sha256": "4534b9f3de3e11e4f2f52c398e83f78c974356e14d4a8e2921e11236ec937db5",
+      "count": 16,
+      "slice_distribution": {
+        "easy": 4,
+        "multi_hop": 4,
+        "temporal_conflict": 4,
+        "unanswerable": 4
+      },
+      "answerability_distribution": {
+        "answerable": 12,
+        "unanswerable": 4
+      }
+    },
+    "test": {
+      "file": "benchmark_test.jsonl",
+      "sha256": "4d790473dc854e54d53571610a48c79911eb912669f6c7f8b3c28d24bd91b286",
+      "count": 68,
+      "slice_distribution": {
+        "easy": 17,
+        "multi_hop": 17,
+        "temporal_conflict": 17,
+        "unanswerable": 17
+      },
+      "answerability_distribution": {
+        "answerable": 51,
+        "unanswerable": 17
+      }
+    },
+    "all": {
+      "file": "benchmark_all.jsonl",
+      "sha256": "3f514e83b571c9b6aa2f5d2a0c0197dd91c16e4a0982e9f7bc4bb60b5beefe11",
+      "count": 100,
+      "slice_distribution": {
+        "easy": 25,
+        "multi_hop": 25,
+        "temporal_conflict": 25,
+        "unanswerable": 25
+      },
+      "answerability_distribution": {
+        "answerable": 75,
+        "unanswerable": 25
+      }
+    },
+    "qrels": {
+      "file": "qrels.jsonl",
+      "sha256": "66c5613a86e68c5122fede469e3e2345efdb1058d8b77fff133f895eaf6589fa",
+      "count": 300
+    },
+    "adjudication_log": {
+      "file": "adjudication_resolution_log.jsonl",
+      "sha256": "eea20ded8d4ed1cc7d8cd565f633958a6dbf4b2aac992213440aef353901f5d4",
+      "count": 57
+    }
+  },
+  "dedup_audit": {
+    "total_queries_checked": 100,
+    "near_dup_threshold": 0.8,
+    "exact_duplicate_pairs": [],
+    "near_duplicate_pairs": [],
+    "cross_split_leakage_pairs": [],
+    "passed": true
+  },
+  "agreement_summary": {
+    "generated_at": "2026-11-30T13:16:41.658521",
+    "annotation_rule_version": "1.0",
+    "total_items": 300,
+    "total_queries": 100,
+    "agreed_items": 243,
+    "disagreed_items": 57,
+    "item_exact_agreement_rate": 0.81,
+    "answerability_query_agreement_rate": 1.0,
+    "answerability_cohens_kappa": 1.0,
+    "relevance_exact_agreement_rate": 0.81,
+    "relevance_cohens_kappa": 0.704,
+    "relevance_quadratic_weighted_kappa": 0.8498,
+    "agreed_path": "data\\benchmark\\agreed_annotations.jsonl",
+    "disagreement_log_path": "data\\benchmark\\disagreement_log.csv"
+  }
+}

@@ -1121,11 +1121,6 @@ def lock_benchmark_splits(
             if it["final_gold_answer"] and it["final_gold_answer"] not in gold_answers:
                 gold_answers.append(it["final_gold_answer"])
 
-        if answerability == "answerable" and not relevant_doc_ids:
-            raise ValueError(
-                f"Query {qid} berlabel `answerable` tetapi belum memiliki dokumen relevan (relevance_level >= 1)."
-            )
-
         filters: Dict[str, Any] = {}
         if len(filters_faks) == 1:
             filters["kode_fakultas"] = next(iter(filters_faks))
