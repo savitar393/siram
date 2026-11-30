@@ -13,7 +13,7 @@
   "instructions": [
     "Isi `answerability` secara konsisten untuk seluruh baris dengan `query_id` yang sama.",
     "Isi `relevance_level` dengan 0, 1, atau 2 untuk setiap kandidat passage.",
-    "Jika `relevance_level` bernilai 1 atau 2, salin 1 kalimat bukti dari `passage_snippet` ke `evidence_span`.",
+    "Jika `relevance_level` bernilai 1 atau 2, salin 1 kalimat bukti dari `passage_full` ke `evidence_span`.",
     "Isi `gold_answer` ringkas (1-2 kalimat) minimal pada baris utama per query (atau alasan abstain bila unanswerable)."
   ]
 }
