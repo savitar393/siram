@@ -119,7 +119,8 @@ DISAGREEMENT_FIELDNAMES = [
     "kode_mk",
     "nama_mk",
     "section",
-    "passage_snippet",
+    "passage_full",
+    "gold_answer",
     "conflict_fields",
     "answerability_A",
     "answerability_B",
@@ -714,8 +715,23 @@ def adjudicate_annotations(
     if not rows_a or not rows_b:
         raise ValueError("File annotator A atau B kosong.")
 
+    def index_gold_answers(rows):
+        # Gold answers belong to queries, not individual candidate passages.
+        by_query = defaultdict(list)
+        for row in rows:
+            qid = row["query_id"].strip()
+            gold = (row.get("gold_answer") or "").strip()
+            if gold and gold not in by_query[qid]:
+                by_query[qid].append(gold)
+        return {qid: "\n".join(values) for qid, values in by_query.items()}
+
+    gold_by_query_a = index_gold_answers(rows_a)
+    gold_by_query_b = index_gold_answers(rows_b)
+
     map_a = {r["item_id"].strip(): r for r in rows_a}
     map_b = {r["item_id"].strip(): r for r in rows_b}
+    if len(map_a) != len(rows_a) or len(map_b) != len(rows_b) or "" in map_a or "" in map_b:
+        raise ValueError("item_id kosong atau duplikat pada file anotasi.")
     if set(map_a.keys()) != set(map_b.keys()):
         missing_in_b = sorted(set(map_a.keys()) - set(map_b.keys()))
         missing_in_a = sorted(set(map_b.keys()) - set(map_a.keys()))
@@ -749,6 +765,11 @@ def adjudicate_annotations(
         rel_b_list.append(rel_b)
 
         qid = ra["query_id"].strip()
+        if not qid or any(
+            (ra.get(key) or "").strip() != (rb.get(key) or "").strip()
+            for key in ("query_id", "doc_id", "version", "section")
+        ):
+            raise ValueError(f"Metadata kandidat A/B tidak cocok pada {item_id}.")
         if qid not in query_ans_a:
             query_ans_a[qid] = ans_a
         if qid not in query_ans_b:
@@ -787,6 +808,21 @@ def adjudicate_annotations(
                 }
             )
         else:
+            gold_a = (ra.get("gold_answer") or "").strip() or gold_by_query_a.get(qid, "")
+            gold_b = (rb.get("gold_answer") or "").strip() or gold_by_query_b.get(qid, "")
+            # Prefer full text from either annotator; support older worksheets.
+            full_a = (ra.get("passage_full") or "").strip()
+            full_b = (rb.get("passage_full") or "").strip()
+            if full_a and full_b and full_a != full_b:
+                raise ValueError(f"passage_full A/B tidak cocok pada {item_id}.")
+            passage = (full_a or full_b
+                       or (ra.get("passage_snippet") or "").strip()
+                       or (rb.get("passage_snippet") or "").strip())
+            gold = gold_a or gold_b
+            if not passage or not gold:
+                missing = ", ".join(key for key, value in
+                                    (("passage", passage), ("gold_answer", gold)) if not value)
+                raise ValueError(f"{item_id} ({qid}): {missing} kosong pada sumber anotasi.")
             disagreement_rows.append(
                 {
                     "item_id": item_id,
@@ -801,7 +837,8 @@ def adjudicate_annotations(
                     "kode_mk": ra["kode_mk"].strip(),
                     "nama_mk": ra["nama_mk"].strip(),
                     "section": ra["section"].strip(),
-                    "passage_snippet": ra.get("passage_snippet", ""),
+                    "passage_full": passage,
+                    "gold_answer": gold,
                     "conflict_fields": "|".join(conflicts),
                     "answerability_A": ans_a,
                     "answerability_B": ans_b,
@@ -809,14 +846,14 @@ def adjudicate_annotations(
                     "relevance_B": rel_b,
                     "evidence_span_A": ra.get("evidence_span", "").strip(),
                     "evidence_span_B": rb.get("evidence_span", "").strip(),
-                    "gold_answer_A": ra.get("gold_answer", "").strip(),
-                    "gold_answer_B": rb.get("gold_answer", "").strip(),
+                    "gold_answer_A": gold_a,
+                    "gold_answer_B": gold_b,
                     "note_A": ra.get("annotator_note", "").strip(),
                     "note_B": rb.get("annotator_note", "").strip(),
                     "final_answerability": ans_a if ans_a == ans_b else "",
                     "final_relevance_level": str(rel_a) if rel_a == rel_b else "",
                     "final_evidence_span": ra.get("evidence_span", "").strip() or rb.get("evidence_span", "").strip(),
-                    "final_gold_answer": ra.get("gold_answer", "").strip() or rb.get("gold_answer", "").strip(),
+                    "final_gold_answer": gold,
                     "resolution_note": "",
                 }
             )

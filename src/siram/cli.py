@@ -439,9 +439,13 @@ def cmd_benchmark_export_passages(args: argparse.Namespace) -> int:
 
 
 def cmd_benchmark_adjudicate(args: argparse.Namespace) -> int:
+    bdir = Path(args.benchmark_dir)
+    preferred = (bdir / "annotation_A.csv", bdir / "annotation_B.csv")
+    legacy = (bdir / "annotator_A.csv", bdir / "annotator_B.csv")
+    defaults = preferred if any(path.exists() for path in preferred) else legacy
     report = adjudicate_annotations(
-        annotator_a_csv=args.annotator_a,
-        annotator_b_csv=args.annotator_b,
+        annotator_a_csv=args.annotator_a or defaults[0],
+        annotator_b_csv=args.annotator_b or defaults[1],
         output_dir=args.benchmark_dir,
     )
     print("=== Ringkasan Inter-Annotator Agreement ===")
@@ -584,8 +588,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_b_exp.set_defaults(func=cmd_benchmark_export_passages)
 
     p_b_adj = bench_sub.add_parser("adjudicate", help="Hitung Cohen's Kappa & buat disagreement_log.csv dari A vs B")
-    p_b_adj.add_argument("--annotator-a", type=str, default="data/benchmark/annotator_A.csv")
-    p_b_adj.add_argument("--annotator-b", type=str, default="data/benchmark/annotator_B.csv")
+    p_b_adj.add_argument("--annotator-a", type=str, default=None)
+    p_b_adj.add_argument("--annotator-b", type=str, default=None)
     p_b_adj.add_argument("--benchmark-dir", type=str, default="data/benchmark")
     p_b_adj.set_defaults(func=cmd_benchmark_adjudicate)
 
