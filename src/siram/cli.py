@@ -13,6 +13,9 @@ import numpy as np
 from siram.config import (
     DEFAULT_CHUNKING_STRATEGIES,
     DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_GENERATION_MODEL,
+    DEFAULT_OLLAMA_HOST,
+    DEFAULT_QDRANT_URL,
     DEFAULT_RERANKER_MODEL,
     PipelineConfig,
     resolve_dataset_dir,
@@ -52,7 +55,7 @@ from siram.retrieval.chunking import (
     save_chunks,
     summarize_chunk_stats,
 )
-from siram.retrieval.dense import ChromaDenseRetriever
+from siram.retrieval.dense import QdrantDenseRetriever
 from siram.retrieval.reranker import CrossEncoderReranker
 from siram.retrieval.sparse import BM25SparseRetriever
 
@@ -155,75 +158,511 @@ def cmd_chunk(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_index(args: argparse.Namespace) -> int:
-    from sentence_transformers import SentenceTransformer
+def cmd_embed(args: argparse.Namespace) -> int:
+    """Hitung embedding chunk per strategi dan simpan ke data/embeddings/*.npz."""
+    from siram.retrieval.embedder import Embedder, assert_normalized, save_embeddings
 
     cfg = PipelineConfig(
         processed_dir=Path(args.processed_dir),
-        chroma_dir=Path(args.chroma_dir),
+        embeddings_dir=Path(args.embeddings_dir),
         embedding_model_name=args.embedding_model,
-        chunking_strategies=tuple(args.strategies),
         batch_size=args.batch_size,
     )
     cfg.ensure_dirs()
 
-    print(f"Memuat model embedding: {cfg.embedding_model_name} ...")
-    embedding_model = SentenceTransformer(cfg.embedding_model_name)
-    embedding_dim = int(embedding_model.get_sentence_embedding_dimension() or 384)
+    chunks_path = cfg.chunks_path(args.strategy)
+    if not chunks_path.exists():
+        print(f"[ERROR] File chunk tidak ditemukan: {chunks_path}. Jalankan `siram chunk` terlebih dahulu.")
+        return 1
 
-    collections_manifest: Dict[str, Any] = {}
-    for strat in cfg.chunking_strategies:
-        chunks_path = cfg.chunks_path(strat)
-        if not chunks_path.exists():
-            print(f"[ERROR] File chunk tidak ditemukan: {chunks_path}. Jalankan `siram chunk` terlebih dahulu.")
-            return 1
-        chunks = load_chunks(chunks_path)
-        col_name = cfg.collection_name(strat)
-        print(f"\nMengindeks koleksi ChromaDB: {col_name} ({len(chunks):,} chunks)...")
-        retriever = ChromaDenseRetriever(
-            persist_dir=cfg.chroma_dir,
-            embedding_model=embedding_model,
-            collection_name=col_name,
-        )
-        retriever.index_chunks(
-            chunks,
+    out_path = Path(args.output) if args.output else cfg.embeddings_path(args.strategy, args.embedding_model)
+    if out_path.exists() and not args.force:
+        print(f"[SKIP] Embedding sudah ada: {out_path} (pakai --force untuk menghitung ulang).")
+        return 0
+
+    chunks = load_chunks(chunks_path)
+    if args.limit is not None and args.limit >= 0:
+        chunks = chunks[: args.limit]
+    if not chunks:
+        print(f"[ERROR] Tidak ada chunk pada '{chunks_path}'.")
+        return 1
+
+    print(f"Memuat model embedding: {args.embedding_model} (device={args.device or 'auto'}) ...")
+    from siram.retrieval.embedder import EmbedderError
+
+    try:
+        embedder = Embedder(
+            model_name=args.embedding_model,
+            device=args.device,
             batch_size=cfg.batch_size,
-            force_reindex=args.force_reindex,
             show_progress=not args.no_progress,
+            allow_legacy_model=args.allow_legacy_model,
         )
-        vec_count = retriever.count()
-        collections_manifest[strat] = {
-            "collection_name": col_name,
-            "vector_count": vec_count,
+    except EmbedderError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    print(
+        f"Model siap: dim={embedder.dim} | max_seq_length={embedder.spec.max_seq_length} | "
+        f"passage_prefix={embedder.spec.passage_prefix!r} | query_prefix={embedder.spec.query_prefix!r}"
+    )
+
+    started = datetime.now()
+    texts = [str(chunk["text"]) for chunk in chunks]
+    vectors = embedder.encode_passages(texts)
+    elapsed = (datetime.now() - started).total_seconds()
+    assert_normalized(vectors)
+
+    chunk_ids = [str(chunk["chunk_id"]) for chunk in chunks]
+    path = save_embeddings(
+        out_path,
+        vectors=vectors,
+        chunk_ids=chunk_ids,
+        spec=embedder.spec,
+        extra={
+            "strategy": args.strategy,
             "chunk_file": chunks_path.name,
             "chunk_file_sha256": compute_file_sha256(chunks_path),
-            "chunk_file_mb": file_size_mb(chunks_path),
-            "est_vector_index_mb": round((vec_count * embedding_dim * 4) / (1024.0 * 1024.0), 4),
-        }
-        print(f"  -> Koleksi '{col_name}' siap ({vec_count:,} vektor tersimpan).")
+            "texts_fingerprint": embedder.texts_fingerprint(texts),
+            "created_at": datetime.now().isoformat(),
+            "elapsed_s": round(elapsed, 2),
+            "device": args.device or "auto",
+        },
+    )
+    manifest = {
+        "generated_at": datetime.now().isoformat(),
+        "strategy": args.strategy,
+        "chunks": len(chunks),
+        "dim": embedder.dim,
+        "embedding": embedder.spec.as_dict(),
+        "npz_path": str(path),
+        "npz_mb": round(path.stat().st_size / (1024.0 * 1024.0), 2),
+        "chunk_file": str(chunks_path),
+        "chunk_file_sha256": compute_file_sha256(chunks_path),
+        "elapsed_s": round(elapsed, 2),
+        "chunks_per_second": round(len(chunks) / elapsed, 2) if elapsed > 0 else None,
+    }
+    write_json(manifest, cfg.embeddings_dir / f"{args.strategy}_embedding_manifest.json")
+    print(
+        f"\nEmbedding selesai: {len(chunks):,} chunk -> {path} "
+        f"({manifest['npz_mb']} MB, {elapsed:.1f} s, {manifest['chunks_per_second']} chunk/s)"
+    )
+    print(f"Manifest: {cfg.embeddings_dir / f'{args.strategy}_embedding_manifest.json'}")
+    return 0
+
+
+def cmd_index(args: argparse.Namespace) -> int:
+    """Upsert embedding ke koleksi Qdrant (idempoten, payload + payload index)."""
+    from siram.retrieval.embedder import load_embeddings
+    from siram.retrieval.qdrant_store import (
+        CollectionSpec,
+        QdrantConfig,
+        QdrantStoreError,
+        QdrantVectorStore,
+        collection_manifest_entry,
+    )
+
+    cfg = PipelineConfig(
+        processed_dir=Path(args.processed_dir),
+        embeddings_dir=Path(args.embeddings_dir),
+        qdrant_url=args.qdrant_url,
+        embedding_model_name=args.embedding_model,
+    )
+    cfg.ensure_dirs()
+
+    chunks_path = cfg.chunks_path(args.strategy)
+    if not chunks_path.exists():
+        print(f"[ERROR] File chunk tidak ditemukan: {chunks_path}.")
+        return 1
+    embeddings_path = Path(args.embeddings) if args.embeddings else cfg.embeddings_path(
+        args.strategy, args.embedding_model
+    )
+    if not embeddings_path.exists():
+        print(f"[ERROR] Embedding tidak ditemukan: {embeddings_path}. Jalankan `siram embed` lebih dulu.")
+        return 1
+
+    payload = load_embeddings(embeddings_path)
+    vectors = payload["vectors"]
+    chunk_ids = payload["chunk_ids"]
+    spec_meta = payload.get("meta", {}).get("spec", {})
+
+    chunks = load_chunks(chunks_path)
+    if args.limit is not None and args.limit >= 0:
+        chunks = chunks[: args.limit]
+    if len(chunks) != len(chunk_ids):
+        print(
+            f"[ERROR] Jumlah chunk ({len(chunks):,}) tidak sama dengan jumlah vektor ({len(chunk_ids):,}). "
+            "Hitung ulang dengan `siram embed --force`."
+        )
+        return 1
+    mismatched = [
+        idx for idx, (chunk, cid) in enumerate(zip(chunks, chunk_ids)) if str(chunk["chunk_id"]) != cid
+    ]
+    if mismatched:
+        print(
+            f"[ERROR] Urutan chunk_id tidak cocok pada {len(mismatched)} baris pertama "
+            f"(mis. indeks {mismatched[0]}). Hitung ulang embedding."
+        )
+        return 1
+
+    collection_name = args.collection or cfg.collection_name(args.strategy, args.embedding_model)
+    dim = int(spec_meta.get("dim") or vectors.shape[1])
+    spec = CollectionSpec(
+        name=collection_name,
+        dim=dim,
+        on_disk_payload=not args.payload_in_ram,
+        hnsw_m=args.hnsw_m,
+        hnsw_ef_construct=args.hnsw_ef_construct,
+    )
+
+    try:
+        store = QdrantVectorStore(QdrantConfig(url=args.qdrant_url))
+    except QdrantStoreError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    try:
+        store.ping()
+        if args.recreate:
+            store.delete_collection(collection_name)
+        store.ensure_collection(spec, recreate=False)
+        print(
+            f"Upsert {len(chunks):,} chunk ke koleksi '{collection_name}' "
+            f"(dim={dim}, distance={spec.distance}) ..."
+        )
+        written = store.upsert_chunks(
+            collection_name,
+            chunks=chunks,
+            vectors=vectors,
+            batch_size=args.batch_size,
+            wait=True,
+            show_progress=not args.no_progress,
+        )
+        created_indexes = store.create_payload_indexes(collection_name)
+        count = store.count(collection_name)
+    except QdrantStoreError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    except Exception as exc:  # noqa: BLE001 - tampilkan kegagalan Qdrant dengan pesan jelas
+        print(f"[ERROR] Operasi Qdrant gagal: {type(exc).__name__}: {exc}")
+        return 1
+    finally:
+        store.close()
+
+    manifest_path = Path(args.manifest) if args.manifest else cfg.qdrant_manifest_path
+    previous_manifest = read_json(manifest_path) if manifest_path.exists() else {}
+    collections_manifest = dict(previous_manifest.get("collections", {}))
+    collections_manifest[args.strategy] = collection_manifest_entry(
+        spec,
+        count=count,
+        chunk_file_sha256=compute_file_sha256(chunks_path),
+        chunk_file_mb=file_size_mb(chunks_path),
+        embedding_spec=spec_meta,
+    )
+    collections_manifest[args.strategy]["payload_indexes"] = created_indexes
+    collections_manifest[args.strategy]["written_this_run"] = written
 
     corpus_sha = compute_file_sha256(cfg.corpus_path) if cfg.corpus_path.exists() else ""
     index_manifest = {
         "generated_at": datetime.now().isoformat(),
         "corpus_sha256": corpus_sha,
-        "embedding_model": cfg.embedding_model_name,
-        "embedding_dim": embedding_dim,
-        "chroma_dir": str(cfg.chroma_dir),
-        "chroma_dir_mb": directory_size_mb(cfg.chroma_dir),
+        "qdrant_url": args.qdrant_url,
+        "embedding_model": args.embedding_model,
+        "embedding": spec_meta,
         "collections": collections_manifest,
     }
-    write_json(index_manifest, cfg.index_manifest_path)
-    print(f"\nIndex manifest tersimpan di: {cfg.index_manifest_path} (ChromaDB total: {index_manifest['chroma_dir_mb']} MB)")
+    write_json(index_manifest, manifest_path)
+
+    print(f"  -> '{collection_name}' berisi {count:,} poin (payload index: {', '.join(created_indexes) or '-'}).")
+    print(f"Manifest Qdrant: {manifest_path}")
+    if count != len(chunks):
+        print(f"[WARN] Jumlah poin ({count:,}) != jumlah chunk ({len(chunks):,}); cek log upsert.")
+        return 1
+    return 0
+
+
+def cmd_index_status(args: argparse.Namespace) -> int:
+    """Tampilkan status koleksi Qdrant + contoh payload (verifikasi cepat)."""
+    from siram.retrieval.qdrant_store import QdrantConfig, QdrantStoreError, QdrantVectorStore
+
+    try:
+        store = QdrantVectorStore(QdrantConfig(url=args.qdrant_url))
+        store.ping()
+    except QdrantStoreError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    try:
+        names = args.collection or []
+        if not names:
+            names = store.list_collections()
+        if not names:
+            print("Belum ada koleksi di Qdrant.")
+            return 0
+        for name in names:
+            info = store.info(name)
+            print(
+                f"- {name}: {info['points_count']:,} poin | dim={info['dim']} | distance={info['distance']} | "
+                f"on_disk_payload={info['on_disk_payload']} | payload index={len(info['payload_schema'])}"
+            )
+            for sample in store.scroll(name, limit=args.sample):
+                payload_sample = sample.get("payload") or {}
+                print(
+                    f"    · {payload_sample.get('doc_id', '?')[:60]} | "
+                    f"{payload_sample.get('section', '?')} | {str(payload_sample.get('kode_mk', ''))}"
+                )
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_eval_retrieval(args: argparse.Namespace) -> int:
+    """Evaluasi retrieval (dense/BM25/hybrid/rerank) pada qrels passage-level."""
+    import math
+
+    from siram.io_utils import read_jsonl
+    from siram.retrieval.api import RPSRetrieverAPI
+    from siram.retrieval.dense import QdrantDenseRetriever
+    from siram.retrieval.embedder import Embedder
+    from siram.retrieval.reranker import CrossEncoderReranker
+    from siram.retrieval.sparse import BM25SparseRetriever
+
+    cfg = PipelineConfig(
+        processed_dir=Path(args.processed_dir),
+        qdrant_url=args.qdrant_url,
+        embedding_model_name=args.embedding_model,
+        benchmark_dir=Path(args.benchmark_dir),
+    )
+    chunks_path = cfg.chunks_path(args.strategy)
+    if not chunks_path.exists():
+        print(f"[ERROR] File chunk tidak ditemukan: {chunks_path}.")
+        return 1
+    qrels_path = cfg.benchmark_dir / "qrels.jsonl"
+    split_file = cfg.benchmark_dir / f"benchmark_{args.split}.jsonl"
+    if not qrels_path.exists() or not split_file.exists():
+        print("[ERROR] qrels.jsonl atau split benchmark tidak ditemukan. Jalankan `siram benchmark lock`.")
+        return 1
+
+    queries = read_jsonl(split_file)
+    qrels_by_query: Dict[str, Dict[tuple, int]] = {}
+    for row in read_jsonl(qrels_path):
+        level = int(row.get("relevance_level") or 0)
+        if level <= 0:
+            continue
+        key = (str(row.get("doc_id", "")), str(row.get("section", "")))
+        qrels_by_query.setdefault(str(row.get("query_id")), {})[key] = max(
+            level, qrels_by_query.get(str(row.get("query_id")), {}).get(key, 0)
+        )
+
+    chunks = load_chunks(chunks_path)
+    from siram.retrieval.embedder import EmbedderError
+
+    try:
+        embedder = Embedder(args.embedding_model, batch_size=args.batch_size, show_progress=False)
+    except EmbedderError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    collection = args.collection or cfg.collection_name(args.strategy, args.embedding_model)
+    try:
+        dense = QdrantDenseRetriever(
+            collection_name=collection,
+            embedding_model=embedder,
+            qdrant_url=cfg.qdrant_url,
+            dim=embedder.dim,
+        )
+    except Exception as exc:  # noqa: BLE001 - koneksi Qdrant
+        print(f"[ERROR] Tidak dapat membuka koleksi Qdrant '{collection}': {exc}")
+        return 1
+    bm25 = BM25SparseRetriever(chunks)
+    reranker = CrossEncoderReranker(cfg.reranker_model_name) if args.mode == "hybrid_rerank" else None
+    api = RPSRetrieverAPI(dense_retriever=dense, bm25_retriever=bm25, reranker=reranker)
+
+    usable = [q for q in queries if str(q.get("query_id")) in qrels_by_query]
+    if not usable:
+        print("[ERROR] Tidak ada query pada split ini yang memiliki qrel relevance>=1.")
+        return 1
+
+    def passage_key(hit: Dict[str, Any]) -> tuple:
+        meta = hit.get("metadata") or {}
+        return (str(meta.get("doc_id", hit.get("doc_id", ""))), str(meta.get("section", "")))
+
+    per_query: List[Dict[str, Any]] = []
+    for record in usable:
+        query_id = str(record.get("query_id"))
+        relevant = qrels_by_query[query_id]
+        hits = api.search(
+            query=str(record.get("query", "")),
+            top_k=args.top_k,
+            mode=args.mode,
+            filters=record.get("filters") or None,
+            candidate_k=args.candidate_k,
+            dedup_by_doc=False,
+        )
+        ranked = [passage_key(hit) for hit in hits]
+        top5 = ranked[:5]
+        top10 = ranked[:10]
+        recall5 = len({k for k in top5 if k in relevant}) / len(relevant)
+        recall10 = len({k for k in top10 if k in relevant}) / len(relevant)
+        mrr = 0.0
+        for rank_idx, key in enumerate(ranked[:10], start=1):
+            if key in relevant:
+                mrr = 1.0 / rank_idx
+                break
+        dcg = sum(
+            relevant[key] / math.log2(rank_idx + 1)
+            for rank_idx, key in enumerate(ranked[:10], start=1)
+            if key in relevant
+        )
+        ideal_gains = sorted(relevant.values(), reverse=True)[:10]
+        idcg = sum(gain / math.log2(idx + 2) for idx, gain in enumerate(ideal_gains))
+        per_query.append(
+            {
+                "query_id": query_id,
+                "recall@5": recall5,
+                "recall@10": recall10,
+                "mrr@10": mrr,
+                "ndcg@10": (dcg / idcg) if idcg > 0 else 0.0,
+            }
+        )
+
+    def mean(key: str) -> float:
+        return round(sum(row[key] for row in per_query) / len(per_query), 4) if per_query else 0.0
+
+    summary = {
+        "mode": args.mode,
+        "strategy": args.strategy,
+        "collection": collection,
+        "split": args.split,
+        "n_queries": len(per_query),
+        "recall@5": mean("recall@5"),
+        "recall@10": mean("recall@10"),
+        "mrr@10": mean("mrr@10"),
+        "ndcg@10": mean("ndcg@10"),
+    }
+    out_path = Path(args.output) if args.output else Path("results") / f"retrieval_{args.strategy}_{args.mode}.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    write_json({"summary": summary, "per_query": per_query}, out_path)
+
+    print("=== Evaluasi Retrieval ===")
+    print(f"  mode={summary['mode']} | strategi={summary['strategy']} | collection={collection} | split={args.split}")
+    print(f"  query dinilai: {summary['n_queries']}")
+    print(
+        f"  Recall@5={summary['recall@5']:.4f} | Recall@10={summary['recall@10']:.4f} | "
+        f"MRR@10={summary['mrr@10']:.4f} | nDCG@10={summary['ndcg@10']:.4f}"
+    )
+    print(f"  Detail: {out_path}")
+    return 0
+
+
+def cmd_generate(args: argparse.Namespace) -> int:
+    """Jalankan harness generasi B0/B1 pada split benchmark terkunci."""
+    from siram.generation import (
+        FewShotLeakageError,
+        GenerationConfig,
+        GenerationError,
+        RagError,
+        RetrievalConfig,
+        SamplingParams,
+        run_generation,
+    )
+
+    config = GenerationConfig(
+        model=args.model,
+        host=args.ollama_host,
+        request_timeout_s=args.timeout,
+        keep_alive=args.keep_alive,
+        think=args.think,
+        json_mode=not args.no_json_mode,
+        max_repair_attempts=args.repair_attempts,
+        sampling=SamplingParams(
+            temperature=args.temperature,
+            top_p=args.top_p,
+            top_k=args.top_k,
+            repeat_penalty=args.repeat_penalty,
+            num_ctx=args.num_ctx,
+            num_predict=args.num_predict,
+            seed=args.seed,
+        ),
+        results_dir=Path(args.results_dir),
+        benchmark_dir=Path(args.benchmark_dir),
+        processed_dir=Path(args.processed_dir),
+        embedding_model_name=args.embedding_model,
+        reranker_model_name=args.reranker_model,
+        retrieval=RetrievalConfig(
+            mode=args.retrieval_mode,
+            strategy=args.strategy,
+            collection=args.collection,
+            qdrant_url=args.qdrant_url,
+            top_k=args.context_top_k,
+            candidate_k=args.candidate_k,
+            max_chars_per_passage=args.max_chars_per_passage,
+        ),
+    )
+    try:
+        summaries = run_generation(
+            config_name=args.config,
+            split=args.split,
+            runs=args.runs,
+            limit=args.limit,
+            resume=args.resume,
+            generation_config=config,
+            fewshot_k=args.fewshot_k,
+            fewshot_seed=args.fewshot_seed,
+            base_seed=args.seed,
+            show_progress=not args.no_progress,
+        )
+    except (FileNotFoundError, FewShotLeakageError, GenerationError, RagError, ValueError) as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    print("\n=== Ringkasan Run ===")
+    for summary in summaries:
+        print(
+            f"- {summary.config} run {summary.run_index} (seed={summary.seed}): "
+            f"{summary.n_items} item | valid={summary.n_valid} | invalid={summary.n_invalid} | "
+            f"abstain={summary.n_abstain} | mean_latency={summary.mean_latency_s:.2f}s"
+        )
+        print(f"    items   : {summary.items_path}")
+        print(f"    manifest: {summary.manifest_path}")
+    return 0
+
+
+def cmd_eval_answer(args: argparse.Namespace) -> int:
+    """Hitung metrik jawaban B0/B1 + variance dan tulis laporan markdown."""
+    from siram.eval.report_b0_b1 import build_report
+
+    configs = args.configs or ["b0", "b1"]
+    try:
+        report = build_report(
+            results_dir=Path(args.results_dir),
+            benchmark_dir=Path(args.benchmark_dir),
+            configs=configs,
+            output_dir=Path(args.output_dir) if args.output_dir else None,
+        )
+    except FileNotFoundError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    print("=== Status Konfigurasi ===")
+    for config, info in report.get("configs", {}).items():
+        if info.get("status") != "ok":
+            print(f"- {config.upper()}: {info.get('status')}")
+            continue
+        variance = info.get("variance", {}).get("metrics", {})
+        def _mean(key: str) -> str:
+            value = variance.get(key, {}).get("mean")
+            return f"{value:.3f}" if isinstance(value, (int, float)) else "—"
+        print(
+            f"- {config.upper()} ({info['n_runs']} run, split={info['split']}): "
+            f"EM={_mean('correctness.exact_match')} | F1={_mean('correctness.token_f1')} | "
+            f"abstain_recall={_mean('abstain.abstain_recall_unanswerable')} | "
+            f"false_confident={_mean('abstain.false_confident_rate')}"
+        )
+    print(f"\nLaporan: {report.get('output_dir')}")
     return 0
 
 
 def cmd_eval_ir(args: argparse.Namespace) -> int:
-    from sentence_transformers import SentenceTransformer
 
     cfg = PipelineConfig(
         dataset_dir=resolve_dataset_dir(args.dataset_dir) if args.dataset_dir else None,
         processed_dir=Path(args.processed_dir),
-        chroma_dir=Path(args.chroma_dir),
+        qdrant_url=args.qdrant_url,
         embedding_model_name=args.embedding_model,
         reranker_model_name=args.reranker_model,
         chunking_strategies=tuple(args.strategies),
@@ -248,8 +687,10 @@ def cmd_eval_ir(args: argparse.Namespace) -> int:
         print(f"Benchmark queries baru disimpan: {len(benchmark_queries)} queries ({cfg.benchmark_path})")
 
     print(f"Memuat model embedding: {cfg.embedding_model_name} ...")
-    embedding_model = SentenceTransformer(cfg.embedding_model_name)
-    embedding_dim = int(embedding_model.get_sentence_embedding_dimension() or 384)
+    from siram.retrieval.embedder import Embedder
+
+    embedder = Embedder(cfg.embedding_model_name, batch_size=cfg.batch_size, show_progress=False)
+    embedding_dim = int(embedder.dim)
     print(f"Memuat Cross-Encoder Reranker: {cfg.reranker_model_name} ...")
     reranker = CrossEncoderReranker(cfg.reranker_model_name)
 
@@ -259,10 +700,11 @@ def cmd_eval_ir(args: argparse.Namespace) -> int:
     for strat in cfg.chunking_strategies:
         chunks = load_chunks(cfg.chunks_path(strat))
         chunks_by_strategy[strat] = chunks
-        dense_ret = ChromaDenseRetriever(
-            persist_dir=cfg.chroma_dir,
-            embedding_model=embedding_model,
-            collection_name=cfg.collection_name(strat),
+        dense_ret = QdrantDenseRetriever(
+            collection_name=cfg.collection_name(strat, cfg.embedding_model_name),
+            embedding_model=embedder,
+            qdrant_url=cfg.qdrant_url,
+            dim=embedding_dim,
         )
         bm25_ret = BM25SparseRetriever(chunks)
         retriever_apis[strat] = RPSRetrieverAPI(
@@ -336,7 +778,7 @@ def cmd_eval_ir(args: argparse.Namespace) -> int:
 def cmd_search(args: argparse.Namespace) -> int:
     cfg = PipelineConfig(
         processed_dir=Path(args.processed_dir),
-        chroma_dir=Path(args.chroma_dir),
+        qdrant_url=args.qdrant_url,
         embedding_model_name=args.embedding_model,
         reranker_model_name=args.reranker_model,
     )
@@ -350,8 +792,8 @@ def cmd_search(args: argparse.Namespace) -> int:
 
     api = RPSRetrieverAPI.from_artifacts(
         chunks_path=chunks_path,
-        chroma_dir=cfg.chroma_dir if need_dense else None,
-        collection_name=cfg.collection_name(args.strategy) if need_dense else None,
+        qdrant_url=cfg.qdrant_url if need_dense else None,
+        collection_name=cfg.collection_name(args.strategy, cfg.embedding_model_name) if need_dense else None,
         embedding_model_name=cfg.embedding_model_name,
         use_dense=need_dense,
         use_reranker=need_reranker,
@@ -509,20 +951,109 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_chunk.set_defaults(func=cmd_chunk)
 
-    p_index = sub.add_parser("index", help="Indeks chunk JSONL ke ChromaDB persisten + index_manifest.json")
+    p_index = sub.add_parser("index", help="Upsert embedding chunk ke koleksi Qdrant + index_manifest_qdrant.json")
     p_index.add_argument("--processed-dir", type=str, default="data/processed")
-    p_index.add_argument("--chroma-dir", type=str, default="data/chroma_db")
-    p_index.add_argument("--strategies", nargs="+", default=list(DEFAULT_CHUNKING_STRATEGIES))
+    p_index.add_argument("--embeddings-dir", type=str, default="data/embeddings")
+    p_index.add_argument("--strategy", type=str, default="section_aware")
+    p_index.add_argument("--embeddings", type=str, default=None, help="Path .npz hasil `siram embed`")
+    p_index.add_argument("--collection", type=str, default=None, help="Nama koleksi Qdrant (default dari strategi+model)")
     p_index.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
-    p_index.add_argument("--batch-size", type=int, default=64)
-    p_index.add_argument("--force-reindex", action="store_true", help="Hapus koleksi lama sebelum mengindeks ulang")
+    p_index.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
+    p_index.add_argument("--batch-size", type=int, default=256)
+    p_index.add_argument("--limit", type=int, default=None)
+    p_index.add_argument("--hnsw-m", type=int, default=16)
+    p_index.add_argument("--hnsw-ef-construct", type=int, default=100)
+    p_index.add_argument("--payload-in-ram", action="store_true", help="Simpan payload di RAM (default: on-disk)")
+    p_index.add_argument("--recreate", action="store_true", help="Hapus koleksi lebih dulu")
+    p_index.add_argument("--manifest", type=str, default=None)
     p_index.add_argument("--no-progress", action="store_true")
     p_index.set_defaults(func=cmd_index)
+
+    p_embed = sub.add_parser("embed", help="Hitung embedding chunk (e5-small) dan simpan ke data/embeddings/*.npz")
+    p_embed.add_argument("--processed-dir", type=str, default="data/processed")
+    p_embed.add_argument("--embeddings-dir", type=str, default="data/embeddings")
+    p_embed.add_argument("--strategy", type=str, default="section_aware")
+    p_embed.add_argument("--model", "--embedding-model", dest="embedding_model", type=str, default=DEFAULT_EMBEDDING_MODEL)
+    p_embed.add_argument("--device", type=str, default=None, help="cpu, cuda, atau cuda:0 (default: auto)")
+    p_embed.add_argument("--batch-size", type=int, default=64)
+    p_embed.add_argument("--limit", type=int, default=None)
+    p_embed.add_argument("--output", type=str, default=None)
+    p_embed.add_argument("--force", action="store_true", help="Hitung ulang walau .npz sudah ada")
+    p_embed.add_argument("--allow-legacy-model", action="store_true", help="Izinkan model <256 token (tidak disarankan)")
+    p_embed.add_argument("--no-progress", action="store_true")
+    p_embed.set_defaults(func=cmd_embed)
+
+    p_istat = sub.add_parser("index-status", help="Tampilkan status koleksi Qdrant + contoh payload")
+    p_istat.add_argument("--collection", nargs="*", default=None)
+    p_istat.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
+    p_istat.add_argument("--sample", type=int, default=0)
+    p_istat.set_defaults(func=cmd_index_status)
+
+    p_eret = sub.add_parser("eval-retrieval", help="Evaluasi retrieval (dense/bm25/hybrid/rerank) pada qrels passage-level")
+    p_eret.add_argument("--strategy", type=str, default="section_aware")
+    p_eret.add_argument("--collection", type=str, default=None)
+    p_eret.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
+    p_eret.add_argument("--processed-dir", type=str, default="data/processed")
+    p_eret.add_argument("--benchmark-dir", type=str, default="data/benchmark")
+    p_eret.add_argument("--split", type=str, default="dev", choices=["train", "dev", "test", "all"])
+    p_eret.add_argument("--mode", type=str, choices=["bm25", "dense", "hybrid_rrf", "hybrid_rerank"], default="dense")
+    p_eret.add_argument("--top-k", type=int, default=10)
+    p_eret.add_argument("--candidate-k", type=int, default=30)
+    p_eret.add_argument("--batch-size", type=int, default=32)
+    p_eret.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
+    p_eret.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
+    p_eret.add_argument("--output", type=str, default=None)
+    p_eret.set_defaults(func=cmd_eval_retrieval)
+
+    p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0/B1 pada split benchmark terkunci")
+    p_gen.add_argument("--config", type=str, default="b0", help="b0 atau b1")
+    p_gen.add_argument("--split", type=str, default="test", choices=["train", "dev", "test", "all"])
+    p_gen.add_argument("--runs", type=int, default=3)
+    p_gen.add_argument("--limit", type=int, default=None)
+    p_gen.add_argument("--resume", action="store_true")
+    p_gen.add_argument("--benchmark-dir", type=str, default="data/benchmark")
+    p_gen.add_argument("--results-dir", type=str, default="results")
+    p_gen.add_argument("--processed-dir", type=str, default="data/processed")
+    p_gen.add_argument("--model", type=str, default=DEFAULT_GENERATION_MODEL)
+    p_gen.add_argument("--ollama-host", type=str, default=DEFAULT_OLLAMA_HOST)
+    p_gen.add_argument("--timeout", type=float, default=180.0)
+    p_gen.add_argument("--keep-alive", type=str, default="30m")
+    p_gen.add_argument("--think", action="store_true", help="Aktifkan mode thinking (default: nonaktif)")
+    p_gen.add_argument("--no-json-mode", action="store_true")
+    p_gen.add_argument("--repair-attempts", type=int, default=1)
+    p_gen.add_argument("--temperature", type=float, default=0.2)
+    p_gen.add_argument("--top-p", type=float, default=0.95)
+    p_gen.add_argument("--top-k", type=int, default=20, help="top_k sampling (bukan jumlah passage)")
+    p_gen.add_argument("--repeat-penalty", type=float, default=1.0)
+    p_gen.add_argument("--num-ctx", type=int, default=8192)
+    p_gen.add_argument("--num-predict", type=int, default=768)
+    p_gen.add_argument("--seed", type=int, default=42)
+    p_gen.add_argument("--fewshot-k", type=int, default=6)
+    p_gen.add_argument("--fewshot-seed", type=int, default=42)
+    # Parameter retrieval (dipakai konfigurasi RAG seperti b2)
+    p_gen.add_argument("--retrieval-mode", type=str, choices=["dense", "bm25", "hybrid_rrf", "hybrid_rerank"], default="dense")
+    p_gen.add_argument("--strategy", type=str, default="section_aware", help="Strategi chunking untuk retrieval")
+    p_gen.add_argument("--collection", type=str, default=None, help="Nama koleksi Qdrant (default: siram_{strategi}_{model}_{dim})")
+    p_gen.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
+    p_gen.add_argument("--context-top-k", type=int, default=5, help="Jumlah passage yang dimasukkan ke prompt")
+    p_gen.add_argument("--candidate-k", type=int, default=30)
+    p_gen.add_argument("--max-chars-per-passage", type=int, default=1200)
+    p_gen.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
+    p_gen.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
+    p_gen.add_argument("--no-progress", action="store_true")
+    p_gen.set_defaults(func=cmd_generate)
+
+    p_eans = sub.add_parser("eval-answer", help="Hitung metrik jawaban B0/B1 + variance dan tulis laporan")
+    p_eans.add_argument("--results-dir", type=str, default="results")
+    p_eans.add_argument("--benchmark-dir", type=str, default="data/benchmark")
+    p_eans.add_argument("--configs", nargs="+", default=["b0", "b1"])
+    p_eans.add_argument("--output-dir", type=str, default=None)
+    p_eans.set_defaults(func=cmd_eval_answer)
 
     p_eval = sub.add_parser("eval-ir", help="Jalankan evaluasi eksperimen A1 & A2 serta ekspor laporan")
     p_eval.add_argument("--dataset-dir", type=str, default=None)
     p_eval.add_argument("--processed-dir", type=str, default="data/processed")
-    p_eval.add_argument("--chroma-dir", type=str, default="data/chroma_db")
+    p_eval.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
     p_eval.add_argument("--strategies", nargs="+", default=list(DEFAULT_CHUNKING_STRATEGIES))
     p_eval.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
     p_eval.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
@@ -537,7 +1068,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_search = sub.add_parser("search", help="Uji pencarian cepat menggunakan RPSRetrieverAPI")
     p_search.add_argument("--query", type=str, required=True)
     p_search.add_argument("--processed-dir", type=str, default="data/processed")
-    p_search.add_argument("--chroma-dir", type=str, default="data/chroma_db")
+    p_search.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
     p_search.add_argument("--strategy", type=str, default="section_aware")
     p_search.add_argument(
         "--mode",

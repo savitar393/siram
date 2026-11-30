@@ -4,10 +4,50 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
-DEFAULT_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 DEFAULT_RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+DEFAULT_QDRANT_URL = "http://localhost:6333"
+DEFAULT_COLLECTION_PREFIX = "siram"
+DEFAULT_GENERATION_MODEL = "qwen3:1.7B"
+DEFAULT_OLLAMA_HOST = "http://localhost:11434"
+
+# Profil model embedding: dimensi, batas token, dan prefix yang wajib dipakai
+# konsisten saat indexing (`passage: `) maupun saat query (`query: `).
+# Catatan: paraphrase-multilingual-MiniLM-L12-v2 hanya mendukung 128 token sehingga
+# memotong mayoritas isi chunk (median 1.000-2.000 karakter) — jangan dipakai lagi.
+EMBEDDING_MODEL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "intfloat/multilingual-e5-small": {
+        "dim": 384,
+        "max_seq_length": 512,
+        "query_prefix": "query: ",
+        "passage_prefix": "passage: ",
+        "slug": "e5small",
+    },
+    "intfloat/multilingual-e5-base": {
+        "dim": 768,
+        "max_seq_length": 512,
+        "query_prefix": "query: ",
+        "passage_prefix": "passage: ",
+        "slug": "e5base",
+    },
+    "BAAI/bge-m3": {
+        "dim": 1024,
+        "max_seq_length": 8192,
+        "query_prefix": "",
+        "passage_prefix": "",
+        "slug": "bgem3",
+    },
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": {
+        "dim": 384,
+        "max_seq_length": 128,
+        "query_prefix": "",
+        "passage_prefix": "",
+        "slug": "minilmmulti",
+        "legacy": True,
+    },
+}
 DEFAULT_CHUNKING_STRATEGIES: Tuple[str, ...] = (
     "fixed_small",
     "fixed_large",
@@ -112,7 +152,10 @@ class PipelineConfig:
 
     dataset_dir: Optional[Path] = None
     processed_dir: Path = Path("data/processed")
-    chroma_dir: Path = Path("data/chroma_db")
+    chroma_dir: Path = Path("data/chroma_db")  # dipertahankan agar artefak lama tetap terbaca
+    embeddings_dir: Path = Path("data/embeddings")
+    qdrant_url: str = DEFAULT_QDRANT_URL
+    collection_prefix: str = DEFAULT_COLLECTION_PREFIX
     benchmark_dir: Path = Path("data/benchmark")
     use_sample: bool = False
     sample_size: int = 50
@@ -131,11 +174,13 @@ class PipelineConfig:
             self.dataset_dir = _unwrap_nested_dataset_dir(Path(self.dataset_dir))
         self.processed_dir = Path(self.processed_dir)
         self.chroma_dir = Path(self.chroma_dir)
+        self.embeddings_dir = Path(self.embeddings_dir)
         self.benchmark_dir = Path(self.benchmark_dir)
 
     def ensure_dirs(self) -> None:
         self.processed_dir.mkdir(parents=True, exist_ok=True)
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
+        self.embeddings_dir.mkdir(parents=True, exist_ok=True)
         self.benchmark_dir.mkdir(parents=True, exist_ok=True)
 
     @property
@@ -155,6 +200,10 @@ class PipelineConfig:
         return self.processed_dir / "index_manifest.json"
 
     @property
+    def qdrant_manifest_path(self) -> Path:
+        return self.processed_dir / "index_manifest_qdrant.json"
+
+    @property
     def benchmark_path(self) -> Path:
         return self.processed_dir / "benchmark_queries.jsonl"
 
@@ -165,5 +214,24 @@ class PipelineConfig:
     def chunks_path(self, strategy: str) -> Path:
         return self.processed_dir / f"chunks_{strategy}.jsonl"
 
-    def collection_name(self, strategy: str) -> str:
-        return f"rps_{strategy}"
+    def embeddings_path(self, strategy: str, model_name: Optional[str] = None) -> Path:
+        """Path berkas embedding (npz) untuk satu strategi chunking."""
+        model_name = model_name or self.embedding_model_name
+        slug = embedding_slug(model_name)
+        return self.embeddings_dir / f"{strategy}_{slug}.npz"
+
+    def collection_name(self, strategy: str, model_name: Optional[str] = None) -> str:
+        """Nama koleksi Qdrant yang memuat strategi + model + dimensi (anti-tabrakan)."""
+        model_name = model_name or self.embedding_model_name
+        profile = EMBEDDING_MODEL_PROFILES.get(model_name, {})
+        slug = embedding_slug(model_name)
+        dim = profile.get("dim", "dim")
+        return f"{self.collection_prefix}_{strategy}_{slug}_{dim}"
+
+
+def embedding_slug(model_name: str) -> str:
+    """Slug pendek dari nama model embedding, dipakai pada nama berkas/koleksi."""
+    profile = EMBEDDING_MODEL_PROFILES.get(model_name)
+    if profile and profile.get("slug"):
+        return str(profile["slug"])
+    return "".join(ch for ch in model_name.split("/")[-1].lower() if ch.isalnum())[:24] or "model"

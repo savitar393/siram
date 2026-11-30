@@ -1,0 +1,468 @@
+"""Runner eksperimen generasi B0-B6 (fokus B0/B1) pada benchmark terkunci.
+
+Setiap run menghasilkan:
+- ``items.jsonl``  : satu baris per query (raw output, output terparse, token, latency);
+- ``manifest.json``: bukti reproducibility (model+digest, prompt+hash, hash benchmark,
+  split, seed, sampling, commit, agregat token/latency).
+
+Runner tidak melakukan evaluasi metrik; itu tugas ``siram eval-answer``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import dataclass, replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from siram.generation.client import (
+    ChatResult,
+    GenerationError,
+    OllamaClient,
+    summarize_latency,
+)
+from siram.generation.config import (
+    GenerationConfig,
+    allows_citations,
+    prompt_id_for,
+    requires_retrieval,
+    resolve_config_name,
+    split_path,
+)
+from siram.generation.fewshot import (
+    build_fewshot_examples,
+    describe_examples,
+    load_split_records,
+)
+from siram.generation.prompts import build_messages, get_prompt, prompt_metadata
+from siram.generation.rag import RagRetriever, build_context, rewrite_citations
+from siram.generation.schema import (
+    coerce_output,
+    extract_json_object,
+    parse_model_output,
+    repair_instruction,
+)
+from siram.io_utils import compute_file_sha256, read_jsonl, write_json, write_jsonl
+
+RESULT_SCHEMA_VERSION = "1.0"
+
+
+@dataclass
+class RunSummary:
+    config: str
+    split: str
+    run_index: int
+    seed: int
+    items_path: Path
+    manifest_path: Path
+    n_items: int
+    n_valid: int
+    n_invalid: int
+    n_abstain: int
+    mean_latency_s: float
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "config": self.config,
+            "split": self.split,
+            "run_index": self.run_index,
+            "seed": self.seed,
+            "items_path": str(self.items_path),
+            "manifest_path": str(self.manifest_path),
+            "n_items": self.n_items,
+            "n_valid": self.n_valid,
+            "n_invalid": self.n_invalid,
+            "n_abstain": self.n_abstain,
+            "mean_latency_s": round(self.mean_latency_s, 4),
+        }
+
+
+def _git_commit(repo_root: Optional[Path] = None) -> str:
+    """Commit hash singkat (opsional; kosong bila bukan repo git)."""
+    root = Path(repo_root) if repo_root else Path.cwd()
+    head = root / ".git" / "HEAD"
+    try:
+        ref = head.read_text(encoding="utf-8").strip()
+        if ref.startswith("ref:"):
+            ref_path = root / ".git" / ref.split(" ", 1)[1]
+            return ref_path.read_text(encoding="utf-8").strip()[:12]
+        return ref[:12]
+    except Exception:
+        return ""
+
+
+def _messages_fingerprint(messages: Sequence[Dict[str, str]]) -> str:
+    blob = json.dumps(messages, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def _parse_once(
+    content: str,
+    allow_citations: bool,
+    citation_rewriter=None,
+):
+    """Parse output mentah; opsional menulis ulang sitasi (penanda -> doc_id/section)."""
+    obj = extract_json_object(content)
+    if obj is None:
+        return (
+            None,
+            ["output bukan JSON objek yang valid"],
+            {"json_found": False, "warnings": [], "citation_problems": []},
+            [],
+        )
+    accepted: List[Dict[str, Any]] = []
+    citation_problems: List[str] = []
+    if citation_rewriter is not None:
+        obj, accepted, citation_problems = citation_rewriter(obj)
+    output, errors, warnings = coerce_output(obj, allow_citations=allow_citations)
+    if output is not None and not str(output.answer).strip() and output.citations:
+        warnings = list(warnings) + ["sitasi dibuang karena answer kosong (tidak konsisten)."]
+        output.citations = []
+    meta = {
+        "json_found": True,
+        "warnings": list(warnings),
+        "citation_problems": list(citation_problems),
+    }
+    return output, errors, meta, accepted
+
+
+def _call_with_repair(
+    client: Any,
+    messages: List[Dict[str, str]],
+    config: GenerationConfig,
+    json_mode: bool,
+    allow_citations: bool,
+    citation_rewriter=None,
+) -> Dict[str, Any]:
+    """Panggil model, parse, dan lakukan satu kali perbaikan bila output tidak valid."""
+    first: ChatResult = client.chat(
+        messages,
+        options=config.sampling.to_options(),
+        json_mode=json_mode,
+        think=config.think,
+        keep_alive=config.keep_alive,
+        model=config.model,
+    )
+    output, errors, meta, accepted = _parse_once(first.content, allow_citations, citation_rewriter)
+    repair_result: Optional[ChatResult] = None
+    citation_problems = list(meta.get("citation_problems", []))
+
+    attempts = max(0, int(config.max_repair_attempts))
+    if errors and attempts > 0:
+        repair_messages = list(messages)
+        repair_messages.append({"role": "assistant", "content": first.content})
+        repair_messages.append({"role": "user", "content": repair_instruction(errors)})
+        repair_result = client.chat(
+            repair_messages,
+            options=config.sampling.to_options(),
+            json_mode=json_mode,
+            think=config.think,
+            keep_alive=config.keep_alive,
+            model=config.model,
+        )
+        repair_output, repair_errors, repair_meta, repair_accepted = _parse_once(
+            repair_result.content, allow_citations, citation_rewriter
+        )
+        if not repair_errors and repair_output is not None:
+            output = repair_output
+            errors = []
+            meta = repair_meta
+            accepted = repair_accepted
+            citation_problems = list(repair_meta.get("citation_problems", []))
+
+    prompt_tokens = first.prompt_tokens + (repair_result.prompt_tokens if repair_result else 0)
+    completion_tokens = first.completion_tokens + (repair_result.completion_tokens if repair_result else 0)
+    total_s = first.total_s + (repair_result.total_s if repair_result else 0.0)
+    eval_s = first.eval_s + (repair_result.eval_s if repair_result else 0.0)
+
+    return {
+        "raw_output": first.content,
+        "raw_output_repair": repair_result.content if repair_result else "",
+        "parsed": output.as_dict() if output is not None else None,
+        "valid": bool(output is not None and not errors),
+        "errors": errors,
+        "warnings": list(meta.get("warnings", [])),
+        "citation_problems": citation_problems,
+        "n_citations_accepted": len(accepted),
+        "n_citations_verified": sum(1 for c in accepted if c.get("quote_verified")),
+        "json_found": bool(meta.get("json_found", False)),
+        "repaired": repair_result is not None and not errors,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_s": total_s,
+        "eval_s": eval_s,
+        "tokens_per_second": round(completion_tokens / eval_s, 3) if eval_s > 0 else 0.0,
+        "model": first.model,
+        "digest": first.digest,
+    }
+
+
+def run_generation(
+    config_name: str,
+    split: str = "test",
+    runs: int = 3,
+    limit: Optional[int] = None,
+    resume: bool = False,
+    generation_config: Optional[GenerationConfig] = None,
+    client: Optional[Any] = None,
+    benchmark_dir: Optional[Path] = None,
+    results_dir: Optional[Path] = None,
+    fewshot_k: int = 6,
+    fewshot_seed: int = 42,
+    base_seed: int = 42,
+    show_progress: bool = True,
+    on_run_complete: Optional[Callable[[RunSummary], None]] = None,
+) -> List[RunSummary]:
+    """Jalankan ``runs`` run independen untuk satu konfigurasi B pada satu split."""
+    config_name = resolve_config_name(config_name)
+    prompt_id = prompt_id_for(config_name)
+    allow_citations = allows_citations(config_name)
+
+    if get_prompt(prompt_id).requires_fewshot and split == "all":
+        raise ValueError(
+            "Split 'all' tidak boleh dipakai untuk konfigurasi ber-few-shot (B1): "
+            "contoh few-shot akan memuat item yang dievaluasi. Gunakan split 'test' atau 'dev'."
+        )
+
+    cfg = generation_config or GenerationConfig()
+    if results_dir is not None:
+        cfg = replace(cfg, results_dir=Path(results_dir))
+    if benchmark_dir is not None:
+        cfg = replace(cfg, benchmark_dir=Path(benchmark_dir))
+
+    if runs < 1:
+        raise ValueError("`runs` minimal 1 (spec meminta 3 run independen).")
+
+    records = load_split_records(cfg.benchmark_dir, split)
+    if limit is not None and limit >= 0:
+        records = records[: int(limit)]
+    if not records:
+        raise ValueError(f"Split '{split}' kosong; tidak ada item untuk dijalankan.")
+
+    active_client = client or OllamaClient(
+        host=cfg.host,
+        model=cfg.model,
+        timeout_s=cfg.request_timeout_s,
+    )
+    model_digest = active_client.model_digest(cfg.model)
+
+    fewshot_examples: List[Dict[str, Any]] = []
+    if get_prompt(prompt_id).requires_fewshot:
+        fewshot_examples = build_fewshot_examples(
+            cfg.benchmark_dir,
+            heldout_split=split,
+            k=fewshot_k,
+            seed=fewshot_seed,
+        )
+
+    use_retrieval = requires_retrieval(config_name)
+    retriever: Optional[RagRetriever] = None
+    if use_retrieval:
+        retriever = RagRetriever(cfg, show_progress=False)
+
+    benchmark_file = split_path(cfg.benchmark_dir, split)
+    benchmark_sha = compute_file_sha256(benchmark_file)
+    prompt_meta = prompt_metadata(prompt_id, fewshot_examples)
+    commit = _git_commit()
+
+    summaries: List[RunSummary] = []
+    for run_index in range(1, int(runs) + 1):
+        seed = int(base_seed) + run_index - 1
+        run_cfg = cfg.with_seed(seed)
+        run_dir = run_cfg.run_dir(config_name, run_index)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        items_path = run_dir / "items.jsonl"
+        manifest_path = run_dir / "manifest.json"
+
+        done_ids = set()
+        existing_rows: List[Dict[str, Any]] = []
+        if resume and items_path.exists():
+            existing_rows = read_jsonl(items_path)
+            done_ids = {
+                str(row.get("query_id"))
+                for row in existing_rows
+                if row.get("valid") and row.get("query_id")
+            }
+
+        todo = [r for r in records if str(r.get("query_id")) not in done_ids]
+        iterator = todo
+        if show_progress:
+            try:
+                from tqdm import tqdm
+
+                iterator = tqdm(todo, desc=f"{config_name} run{run_index}", unit="query")
+            except Exception:  # pragma: no cover - tqdm opsional
+                iterator = todo
+
+        started_at = datetime.now().isoformat()
+        new_rows: List[Dict[str, Any]] = []
+        for record in iterator:
+            query_id = str(record.get("query_id", ""))
+            query = str(record.get("query", ""))
+            t0 = time.perf_counter()
+            passages = []
+            context = None
+            rewriter = None
+            if retriever is not None:
+                t_ret = time.perf_counter()
+                try:
+                    passages = retriever.retrieve(query, filters=record.get("filters") or None)
+                except Exception as exc:  # noqa: BLE001 - retrieval gagal untuk satu item
+                    passages = []
+                    retrieval_error = str(exc)
+                else:
+                    retrieval_error = ""
+                retrieval_s = time.perf_counter() - t_ret
+                context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
+                rewriter = lambda obj, _p=passages: rewrite_citations(obj, _p)
+            else:
+                retrieval_s = 0.0
+                retrieval_error = ""
+            messages = build_messages(prompt_id, query, fewshot_examples, context=context)
+            try:
+                outcome = _call_with_repair(
+                    active_client,
+                    messages,
+                    run_cfg,
+                    json_mode=run_cfg.json_mode,
+                    allow_citations=allow_citations,
+                    citation_rewriter=rewriter,
+                )
+            except GenerationError as exc:
+                outcome = {
+                    "raw_output": "",
+                    "raw_output_repair": "",
+                    "parsed": None,
+                    "valid": False,
+                    "errors": [f"generation_error: {exc}"],
+                    "warnings": [],
+                    "citation_problems": [],
+                    "n_citations_accepted": 0,
+                    "json_found": False,
+                    "repaired": False,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_s": time.perf_counter() - t0,
+                    "eval_s": 0.0,
+                    "tokens_per_second": 0.0,
+                    "model": cfg.model,
+                    "digest": model_digest,
+                }
+            row = {
+                "schema_version": RESULT_SCHEMA_VERSION,
+                "config": config_name,
+                "split": split,
+                "run_index": run_index,
+                "seed": seed,
+                "query_id": query_id,
+                "slice": record.get("slice", ""),
+                "answerability": record.get("answerability", ""),
+                "query": query,
+                "prompt_id": prompt_meta["prompt_id"],
+                "prompt_fingerprint": prompt_meta["prompt_fingerprint"],
+                "messages_sha256": _messages_fingerprint(messages),
+                "created_at": datetime.now().isoformat(),
+                "retrieval_s": round(retrieval_s, 4),
+                "retrieval_error": retrieval_error,
+                "retrieved": [passage.as_dict() for passage in passages],
+                "n_retrieved": len(passages),
+                **outcome,
+            }
+            new_rows.append(row)
+
+        rows = existing_rows + new_rows
+        write_jsonl(rows, items_path)
+
+        latencies = [float(row.get("total_s") or 0.0) for row in rows]
+        prompt_tokens = sum(int(row.get("prompt_tokens") or 0) for row in rows)
+        completion_tokens = sum(int(row.get("completion_tokens") or 0) for row in rows)
+        n_valid = sum(1 for row in rows if row.get("valid"))
+        n_abstain = sum(
+            1
+            for row in rows
+            if isinstance(row.get("parsed"), dict)
+            and not str(row["parsed"].get("answer", "")).strip()
+            and str(row["parsed"].get("abstain_reason", "")).strip()
+        )
+
+        manifest = {
+            "schema_version": RESULT_SCHEMA_VERSION,
+            "created_at": datetime.now().isoformat(),
+            "started_at": started_at,
+            "finished_at": datetime.now().isoformat(),
+            "git_commit": commit,
+            "config": {
+                "name": config_name,
+                "prompt_id": prompt_meta["prompt_id"],
+                "prompt_version": prompt_meta["prompt_version"],
+                "prompt_fingerprint": prompt_meta["prompt_fingerprint"],
+                "allow_citations": allow_citations,
+                "fewshot_count": len(fewshot_examples),
+                "fewshot_examples": describe_examples(fewshot_examples),
+                "fewshot_seed": fewshot_seed,
+            },
+            "generator": {
+                **run_cfg.fingerprint(),
+                "model": run_cfg.model,
+                "model_digest": model_digest,
+                "seed": seed,
+            },
+            "retrieval": (
+                {
+                    **run_cfg.retrieval.as_dict(),
+                    "resolved_collection": retriever.collection_name if retriever else None,
+                }
+                if use_retrieval
+                else None
+            ),
+            "benchmark": {
+                "split": split,
+                "file": str(benchmark_file),
+                "sha256": benchmark_sha,
+                "n_records_total": len(records),
+                "n_items_in_run": len(rows),
+                "limit": limit,
+            },
+            "run": {"index": run_index, "runs_total": int(runs)},
+            "stats": {
+                "n_items": len(rows),
+                "n_valid": n_valid,
+                "n_invalid": len(rows) - n_valid,
+                "n_abstain": n_abstain,
+                "valid_rate": round(n_valid / len(rows), 4) if rows else 0.0,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "latency_s": summarize_latency(latencies),
+            },
+            "notes": (
+                "Konfigurasi tanpa retrieval: citations dipaksa [] dan verdict=unknown; "
+                "yang diukur adalah parametric correctness + prompt adherence, bukan groundedness."
+                if not allow_citations
+                else ""
+            ),
+        }
+        write_json(manifest, manifest_path)
+
+        summary = RunSummary(
+            config=config_name,
+            split=split,
+            run_index=run_index,
+            seed=seed,
+            items_path=items_path,
+            manifest_path=manifest_path,
+            n_items=len(rows),
+            n_valid=n_valid,
+            n_invalid=len(rows) - n_valid,
+            n_abstain=n_abstain,
+            mean_latency_s=float(sum(latencies) / len(latencies)) if latencies else 0.0,
+        )
+        summaries.append(summary)
+        if on_run_complete is not None:
+            on_run_complete(summary)
+
+    if retriever is not None:
+        retriever.close()
+    return summaries

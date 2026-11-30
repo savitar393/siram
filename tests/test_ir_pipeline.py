@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -48,7 +49,7 @@ from siram.retrieval.chunking import (
     load_chunks,
     summarize_chunk_stats,
 )
-from siram.retrieval.dense import ChromaDenseRetriever, build_chroma_where_clause
+from siram.retrieval.dense import QdrantDenseRetriever, build_chroma_where_clause, build_qdrant_filter
 from siram.retrieval.sparse import (
     BM25SparseRetriever,
     match_metadata_filter,
@@ -488,7 +489,7 @@ class TestSiramRefactor(unittest.TestCase):
             self.assertTrue(plot_path.exists())
             self.assertGreater(plot_path.stat().st_size, 1000)
 
-    def test_real_pdf_bm25_and_chromadb_smoke(self) -> None:
+    def test_real_pdf_bm25_and_qdrant_smoke(self) -> None:
         workspace_ds = Path("dataset")
         if not workspace_ds.exists():
             self.skipTest("Folder dataset lokal tidak tersedia.")
@@ -506,39 +507,49 @@ class TestSiramRefactor(unittest.TestCase):
         self.assertGreater(len(hier_chunks), 0)
 
         try:
-            import chromadb  # noqa: F401
+            import qdrant_client  # noqa: F401
             import rank_bm25  # noqa: F401
         except ImportError as exc:
             self.skipTest(f"Dependensi retrieval belum lengkap: {exc}")
 
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            embedder = _DeterministicHashEmbedder(dim=32)
-            dense_ret = ChromaDenseRetriever(
-                persist_dir=Path(tmp) / "chroma",
-                embedding_model=embedder,
-                collection_name="rps_smoke_hierarchical",
+        from siram.retrieval.qdrant_store import QdrantConfig, QdrantVectorStore
+
+        collection = f"siram_smoke_{uuid.uuid4().hex[:8]}"
+        store = QdrantVectorStore(QdrantConfig())
+        try:
+            store.ping()
+        except Exception as exc:  # pragma: no cover - bergantung server
+            self.skipTest(f"Qdrant tidak berjalan: {exc}")
+
+        embedder = _DeterministicHashEmbedder(dim=32)
+        dense_ret = QdrantDenseRetriever(
+            collection_name=collection,
+            embedding_model=embedder,
+            dim=32,
+        )
+        try:
+            dense_ret.index_chunks(hier_chunks, batch_size=32, force_reindex=True, show_progress=False)
+            self.assertEqual(dense_ret.count(), len(hier_chunks))
+
+            bm25_ret = BM25SparseRetriever(hier_chunks)
+            api = RPSRetrieverAPI(dense_retriever=dense_ret, bm25_retriever=bm25_ret)
+
+            sample_doc = corpus[0]
+            hits = api.search(
+                query=f"Mata kuliah {sample_doc['nama_mk']} capaian pembelajaran",
+                top_k=3,
+                mode="hybrid_rrf",
+                filters={"kode_fakultas": sample_doc["kode_fakultas"]},
+                dedup_by_doc=True,
+                expand_parent=True,
             )
-            try:
-                dense_ret.index_chunks(hier_chunks, batch_size=32, force_reindex=True, show_progress=False)
-                self.assertEqual(dense_ret.count(), len(hier_chunks))
-
-                bm25_ret = BM25SparseRetriever(hier_chunks)
-                api = RPSRetrieverAPI(dense_retriever=dense_ret, bm25_retriever=bm25_ret)
-
-                sample_doc = corpus[0]
-                hits = api.search(
-                    query=f"Mata kuliah {sample_doc['nama_mk']} capaian pembelajaran",
-                    top_k=3,
-                    mode="hybrid_rrf",
-                    filters={"kode_fakultas": sample_doc["kode_fakultas"]},
-                    dedup_by_doc=True,
-                    expand_parent=True,
-                )
-                self.assertGreater(len(hits), 0)
-                self.assertEqual(hits[0]["metadata"]["kode_fakultas"], sample_doc["kode_fakultas"])
-                self.assertTrue(hits[0]["context_expanded"])
-            finally:
-                dense_ret.close()
+            self.assertGreater(len(hits), 0)
+            self.assertEqual(hits[0]["metadata"]["kode_fakultas"], sample_doc["kode_fakultas"])
+            self.assertTrue(hits[0]["context_expanded"])
+        finally:
+            dense_ret.close()
+            store.delete_collection(collection)
+            store.close()
 
     def test_real_workspace_dataset_resolution_and_stratified_sample(self) -> None:
         workspace_ds = Path("dataset")

@@ -5,7 +5,9 @@ dataset/
 dataset
 data/raw_rps/
 data/processed/
+data/embeddings/
 data/chroma_db/
+results/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -15,3 +17,4 @@ dist/
 .ipynb_checkpoints/
 ollama_data/
 qdrant_data/
+models/

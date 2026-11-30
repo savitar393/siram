@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from siram.config import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL
+from siram.config import DEFAULT_EMBEDDING_MODEL, DEFAULT_QDRANT_URL, DEFAULT_RERANKER_MODEL
 from siram.retrieval.chunking import load_chunks
-from siram.retrieval.dense import ChromaDenseRetriever
+from siram.retrieval.dense import QdrantDenseRetriever
 from siram.retrieval.reranker import CrossEncoderReranker
 from siram.retrieval.sparse import BM25SparseRetriever, reciprocal_rank_fusion
 
@@ -25,13 +25,13 @@ def _extract_parent_text_map(chunks: List[Dict[str, Any]]) -> Dict[str, str]:
 class RPSRetrieverAPI:
     """
     Deliverable Retriever API terpadu untuk pencarian evidence RPS UNS.
-    Mendukung Dense (ChromaDB), Sparse (BM25), Hybrid (RRF), Reranker,
+    Mendukung Dense (Qdrant), Sparse (BM25), Hybrid (RRF), Reranker,
     Metadata Filtering, dan Parent Context Expansion untuk strategi hierarchical.
     """
 
     def __init__(
         self,
-        dense_retriever: Optional[ChromaDenseRetriever] = None,
+        dense_retriever: Optional[QdrantDenseRetriever] = None,
         bm25_retriever: Optional[BM25SparseRetriever] = None,
         reranker: Optional[CrossEncoderReranker] = None,
         parent_text_map: Optional[Dict[str, str]] = None,
@@ -50,7 +50,7 @@ class RPSRetrieverAPI:
     def from_artifacts(
         cls,
         chunks_path: Union[str, Path],
-        chroma_dir: Optional[Union[str, Path]] = None,
+        qdrant_url: Optional[str] = None,
         collection_name: Optional[str] = None,
         embedding_model: Any = None,
         embedding_model_name: str = DEFAULT_EMBEDDING_MODEL,
@@ -59,23 +59,23 @@ class RPSRetrieverAPI:
         use_reranker: bool = True,
         reranker_model_name: str = DEFAULT_RERANKER_MODEL,
     ) -> "RPSRetrieverAPI":
-        """Muat RPSRetrieverAPI langsung dari artefak chunk JSONL dan ChromaDB persisten."""
+        """Muat RPSRetrieverAPI dari artefak chunk JSONL dan koleksi Qdrant persisten."""
         chunks = load_chunks(chunks_path)
         bm25_ret = BM25SparseRetriever(chunks)
         parent_map = _extract_parent_text_map(chunks)
 
-        dense_ret: Optional[ChromaDenseRetriever] = None
+        dense_ret: Optional[QdrantDenseRetriever] = None
         if use_dense:
-            if chroma_dir is None or collection_name is None:
-                raise ValueError("`chroma_dir` dan `collection_name` wajib diisi bila `use_dense=True`.")
+            if not collection_name:
+                raise ValueError("`collection_name` wajib diisi bila `use_dense=True`.")
             if embedding_model is None:
-                from sentence_transformers import SentenceTransformer
+                from siram.retrieval.embedder import Embedder
 
-                embedding_model = SentenceTransformer(embedding_model_name)
-            dense_ret = ChromaDenseRetriever(
-                persist_dir=chroma_dir,
-                embedding_model=embedding_model,
+                embedding_model = Embedder(embedding_model_name, show_progress=False)
+            dense_ret = QdrantDenseRetriever(
                 collection_name=collection_name,
+                embedding_model=embedding_model,
+                qdrant_url=qdrant_url or DEFAULT_QDRANT_URL,
             )
 
         active_reranker = reranker

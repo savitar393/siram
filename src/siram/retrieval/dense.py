@@ -1,13 +1,31 @@
-"""Dense retrieval persisten berbasis ChromaDB dan SentenceTransformer."""
+"""Dense retrieval persisten berbasis Qdrant dan model embedding (default e5-small).
+
+Menggantikan implementasi ChromaDB sebelumnya. Permukaan API retriever sengaja
+dipertahankan (``count``, ``index_chunks``, ``retrieve``, ``close``) agar
+``RPSRetrieverAPI`` dan eksperimen A1/A2 tidak perlu diubah banyak.
+"""
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Sequence, Union
+
+import numpy as np
+
+from siram.retrieval.embedder import EmbeddingSpec
+from siram.retrieval.qdrant_store import (
+    CollectionSpec,
+    QdrantConfig,
+    QdrantStoreError,
+    QdrantVectorStore,
+    build_qdrant_filter,
+)
 
 
 def build_chroma_where_clause(filters: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Konversi dictionary filter Python ke sintaks `where` ChromaDB."""
+    """Helper lama (ChromaDB) yang dipertahankan hanya untuk kompatibilitas pembaca kode.
+
+    Jangan dipakai untuk jalur Qdrant; gunakan :func:`build_qdrant_filter`.
+    """
     if not filters:
         return None
     clauses = []
@@ -27,49 +45,71 @@ def build_chroma_where_clause(filters: Optional[Dict[str, Any]]) -> Optional[Dic
     return {"$and": clauses}
 
 
-class ChromaDenseRetriever:
-    """Retriever vektor persisten menggunakan ChromaDB (cosine space)."""
+class QdrantDenseRetriever:
+    """Retriever vektor persisten di Qdrant (cosine) dengan embedding sentence-transformers."""
 
     def __init__(
         self,
-        persist_dir: Union[str, Path],
-        embedding_model: Any,
         collection_name: str,
+        embedding_model: Any,
+        qdrant_url: str = "http://localhost:6333",
+        dim: Optional[int] = None,
+        spec: Optional[EmbeddingSpec] = None,
+        api_key: Optional[str] = None,
+        timeout_s: float = 60.0,
+        on_disk_payload: bool = True,
+        hnsw_m: int = 16,
+        hnsw_ef_construct: int = 100,
     ) -> None:
-        try:
-            import chromadb
-        except ImportError as exc:
-            raise ImportError(
-                "Paket 'chromadb' belum terinstal. Jalankan `pip install chromadb` atau `pip install -e .`."
-            ) from exc
-
-        self.persist_dir = Path(persist_dir)
-        self.persist_dir.mkdir(parents=True, exist_ok=True)
         self.model = embedding_model
         self.collection_name = collection_name
-        self.client = chromadb.PersistentClient(path=str(self.persist_dir))
-        self.collection = self.client.get_or_create_collection(
+        self.spec = spec or getattr(embedding_model, "spec", None)
+        if dim is None:
+            dim = getattr(self.spec, "dim", None) or self._probe_dim()
+        if not dim or int(dim) <= 0:
+            raise QdrantStoreError("Dimensi embedding tidak diketahui; set parameter `dim` secara eksplisit.")
+        self.dim = int(dim)
+        self.store = QdrantVectorStore(QdrantConfig(url=qdrant_url, api_key=api_key, timeout_s=timeout_s))
+        self.collection = CollectionSpec(
             name=collection_name,
-            metadata={"hnsw:space": "cosine"},
+            dim=self.dim,
+            on_disk_payload=on_disk_payload,
+            hnsw_m=hnsw_m,
+            hnsw_ef_construct=hnsw_ef_construct,
+        )
+        self.store.ensure_collection(self.collection)
+
+    # ------------------------------------------------------------------ helper
+    def _probe_dim(self) -> int:
+        """Tebak dimensi dari model (encode satu teks pendek) bila spec tidak tersedia."""
+        try:
+            if hasattr(self.model, "encode_query"):
+                return int(np.asarray(self.model.encode_query("probe")).shape[0])
+            vector = self.model.encode(["probe"], convert_to_numpy=True)[0]
+            return int(np.asarray(vector).shape[0])
+        except Exception as exc:  # pragma: no cover - bergantung model
+            raise QdrantStoreError(f"Gagal menentukan dimensi embedding: {exc}") from exc
+
+    def _encode_passages(self, texts: Sequence[str]) -> np.ndarray:
+        if hasattr(self.model, "encode_passages"):
+            return np.asarray(self.model.encode_passages(texts), dtype=np.float32)
+        return np.asarray(
+            self.model.encode(texts, convert_to_numpy=True, normalize_embeddings=True),
+            dtype=np.float32,
         )
 
+    def _encode_query(self, query: str) -> List[float]:
+        if hasattr(self.model, "encode_query"):
+            return [float(x) for x in np.asarray(self.model.encode_query(query), dtype=np.float32)]
+        vector = self.model.encode([query], convert_to_numpy=True, normalize_embeddings=True)[0]
+        return [float(x) for x in np.asarray(vector, dtype=np.float32)]
+
+    # -------------------------------------------------------------------- API
     def count(self) -> int:
-        return int(self.collection.count())
+        return self.store.count(self.collection_name)
 
     def close(self) -> None:
-        """Lepaskan resource klien ChromaDB (membantu cleanup file handle di Windows)."""
-        system = getattr(self.client, "_system", None)
-        if system is not None and hasattr(system, "stop"):
-            try:
-                system.stop()
-            except Exception:
-                pass
-        try:
-            from chromadb.api.client import SharedSystemClient
-
-            SharedSystemClient.clear_system_cache()
-        except Exception:
-            pass
+        self.store.close()
 
     def index_chunks(
         self,
@@ -77,41 +117,59 @@ class ChromaDenseRetriever:
         batch_size: int = 64,
         force_reindex: bool = False,
         show_progress: bool = True,
-    ) -> None:
-        """Indeks daftar chunk ke koleksi ChromaDB."""
+    ) -> int:
+        """Embed lalu upsert chunk ke koleksi Qdrant; idempoten berdasarkan chunk_id."""
         if not chunks:
-            return
+            return 0
 
-        current_count = self.collection.count()
-        if force_reindex and current_count > 0:
-            self.client.delete_collection(self.collection_name)
-            self.collection = self.client.get_or_create_collection(
-                name=self.collection_name,
-                metadata={"hnsw:space": "cosine"},
+        if force_reindex:
+            self.store.ensure_collection(self.collection, recreate=True)
+
+        existing = self.store.count(self.collection_name)
+        if existing == len(chunks) and not force_reindex:
+            return existing
+
+        texts = [str(chunk["text"]) for chunk in chunks]
+        vectors = self._encode_passages(texts)
+        if vectors.shape[0] != len(chunks):
+            raise QdrantStoreError(
+                f"Jumlah vektor ({vectors.shape[0]}) tidak sama dengan jumlah chunk ({len(chunks)})."
             )
-        elif current_count == len(chunks) and not force_reindex:
-            return
-
-        texts = [c["text"] for c in chunks]
-        ids = [c["chunk_id"] for c in chunks]
-        metadatas = [c["metadata"] for c in chunks]
-
-        embeddings = self.model.encode(
-            texts,
-            batch_size=batch_size,
-            show_progress_bar=show_progress,
-            convert_to_numpy=True,
-            normalize_embeddings=True,
+        written = self.store.upsert_chunks(
+            self.collection_name,
+            chunks=chunks,
+            vectors=vectors,
+            batch_size=max(1, int(batch_size)),
+            wait=True,
+            show_progress=show_progress,
         )
+        self.store.create_payload_indexes(self.collection_name)
+        return written
 
-        for start in range(0, len(chunks), batch_size):
-            end = start + batch_size
-            self.collection.upsert(
-                ids=ids[start:end],
-                documents=texts[start:end],
-                embeddings=embeddings[start:end].tolist(),
-                metadatas=metadatas[start:end],
+    def upsert_precomputed(
+        self,
+        chunks: Sequence[Dict[str, Any]],
+        vectors: np.ndarray,
+        batch_size: int = 256,
+        create_indexes: bool = True,
+        show_progress: bool = True,
+    ) -> int:
+        """Upsert memakai vektor yang sudah dihitung (dari data/embeddings/*.npz)."""
+        if len(chunks) != len(vectors):
+            raise QdrantStoreError(
+                f"Jumlah chunk ({len(chunks)}) tidak sama dengan jumlah vektor ({len(vectors)})."
             )
+        written = self.store.upsert_chunks(
+            self.collection_name,
+            chunks=list(chunks),
+            vectors=vectors,
+            batch_size=max(1, int(batch_size)),
+            wait=True,
+            show_progress=show_progress,
+        )
+        if create_indexes:
+            self.store.create_payload_indexes(self.collection_name)
+        return written
 
     def retrieve(
         self,
@@ -119,50 +177,43 @@ class ChromaDenseRetriever:
         top_k: int = 10,
         filters: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
-        """Cari kandidat top-k menggunakan cosine similarity di ChromaDB."""
-        total_items = self.collection.count()
+        """Cari top-k chunk dengan cosine similarity; skor Qdrant = similarity (makin besar makin mirip)."""
+        total_items = self.count()
         if total_items == 0:
             return []
 
-        q_emb = self.model.encode(
-            [query],
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-        ).tolist()
-        where_clause = build_chroma_where_clause(filters)
-        n_results = min(top_k, total_items)
-
-        query_kwargs: Dict[str, Any] = {
-            "query_embeddings": q_emb,
-            "n_results": n_results,
-            "include": ["documents", "metadatas", "distances"],
-        }
-        if where_clause:
-            query_kwargs["where"] = where_clause
-
-        try:
-            res = self.collection.query(**query_kwargs)
-        except Exception:
-            return []
-
-        if not res["ids"] or not res["ids"][0]:
-            return []
+        query_vector = self._encode_query(query)
+        hits = self.store.search(
+            self.collection_name,
+            vector=query_vector,
+            limit=min(int(top_k), total_items),
+            filters=filters,
+        )
 
         results: List[Dict[str, Any]] = []
-        for rank_idx, (cid, doc_text, meta, dist) in enumerate(
-            zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0]),
-            start=1,
-        ):
-            sim_score = float(1.0 - dist)
+        for rank_idx, hit in enumerate(hits, start=1):
+            payload = dict(hit.payload or {})
+            text = payload.pop("text", "")
+            metadata = {k: v for k, v in payload.items() if k not in ("raw_body_chars",)}
+            metadata.setdefault("doc_id", metadata.get("doc_id", ""))
+            score = float(hit.score)
             results.append(
                 {
-                    "chunk_id": cid,
-                    "doc_id": meta["doc_id"],
-                    "text": doc_text,
-                    "metadata": meta,
-                    "dense_score": sim_score,
+                    "chunk_id": str(metadata.get("chunk_id", hit.id)),
+                    "doc_id": str(metadata.get("doc_id", "")),
+                    "text": text,
+                    "metadata": metadata,
+                    "dense_score": score,
                     "dense_rank": rank_idx,
-                    "score": sim_score,
+                    "score": score,
                 }
             )
         return results
+
+    def sample(self, limit: int = 5) -> List[Dict[str, Any]]:
+        """Ambil beberapa poin untuk verifikasi payload (dipakai `index-status`)."""
+        return self.store.scroll(self.collection_name, limit=limit)
+
+
+# Alias netral untuk kode baru yang tidak ingin terikat nama backend.
+DenseRetriever = QdrantDenseRetriever

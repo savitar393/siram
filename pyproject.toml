@@ -13,6 +13,7 @@ dependencies = [
   "pandas",
   "pymupdf",
   "pypdf",
+  "qdrant-client>=1.14",
   "rank-bm25",
   "sentence-transformers",
   "tqdm",

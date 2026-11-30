@@ -26,6 +26,19 @@ from siram.eval.experiments import (
     run_experiment_a1,
     run_experiment_a2,
 )
+from siram.eval.answer_metrics import (
+    aggregate_across_runs,
+    evaluate_items,
+    evaluate_run_dir,
+    exact_match,
+    is_abstain,
+    load_gold_map,
+    load_qrels_map,
+    normalize_answer,
+    rouge_l,
+    temporal_accuracy,
+    token_f1,
+)
 from siram.eval.metrics import (
     compute_mrr_at_k,
     compute_ndcg_at_k,
@@ -33,12 +46,15 @@ from siram.eval.metrics import (
     compute_recall_at_k,
     evaluate_retrieval_pipeline,
 )
+from siram.eval.report_b0_b1 import build_report as build_b0_b1_report
 
 __all__ = [
     "ANNOTATION_GUIDELINE",
     "ANNOTATION_RULE_VERSION",
     "DEFAULT_A2_CONFIGS",
     "adjudicate_annotations",
+    "aggregate_across_runs",
+    "build_b0_b1_report",
     "build_blind_annotation_worksheets",
     "build_ir_benchmark_queries",
     "check_query_duplicates",
@@ -48,14 +64,24 @@ __all__ = [
     "compute_passage_recall_at_k",
     "compute_recall_at_k",
     "compute_weighted_kappa",
+    "evaluate_items",
     "evaluate_retrieval_pipeline",
+    "evaluate_run_dir",
+    "exact_match",
     "export_evaluation_report",
     "extract_distinctive_phrases",
     "generate_query_draft",
+    "is_abstain",
     "load_benchmark_queries",
+    "load_gold_map",
+    "load_qrels_map",
     "lock_benchmark_splits",
+    "normalize_answer",
     "plot_ablation_results",
+    "rouge_l",
     "run_experiment_a1",
     "run_experiment_a2",
     "save_benchmark_queries",
+    "temporal_accuracy",
+    "token_f1",
 ]

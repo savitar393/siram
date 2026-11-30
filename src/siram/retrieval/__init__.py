@@ -1,4 +1,4 @@
-"""Submodul retrieval: chunking, ChromaDB dense, BM25 sparse, RRF, reranker, dan RPSRetrieverAPI."""
+"""Submodul retrieval: chunking, embedding, Qdrant dense, BM25 sparse, RRF, reranker, dan RPSRetrieverAPI."""
 
 from siram.retrieval.api import RPSRetrieverAPI
 from siram.retrieval.chunking import (
@@ -13,7 +13,13 @@ from siram.retrieval.chunking import (
     split_section_preserving_lines,
     summarize_chunk_stats,
 )
-from siram.retrieval.dense import ChromaDenseRetriever, build_chroma_where_clause
+from siram.retrieval.dense import (
+    DenseRetriever,
+    QdrantDenseRetriever,
+    build_qdrant_filter,
+)
+from siram.retrieval.embedder import Embedder, EmbeddingSpec, load_embeddings, save_embeddings
+from siram.retrieval.qdrant_store import CollectionSpec, QdrantConfig, QdrantVectorStore, point_id
 from siram.retrieval.reranker import CrossEncoderReranker
 from siram.retrieval.sparse import (
     ID_STOPWORDS,
@@ -26,19 +32,28 @@ from siram.retrieval.sparse import (
 __all__ = [
     "BM25SparseRetriever",
     "CHUNKING_STRATEGIES",
-    "ChromaDenseRetriever",
+    "CollectionSpec",
     "CrossEncoderReranker",
+    "DenseRetriever",
+    "Embedder",
+    "EmbeddingSpec",
     "ID_STOPWORDS",
+    "QdrantConfig",
+    "QdrantDenseRetriever",
+    "QdrantVectorStore",
     "RPSRetrieverAPI",
-    "build_chroma_where_clause",
     "build_chunk_metadata",
+    "build_qdrant_filter",
     "estimate_chunks_store_mb",
     "format_context_header",
     "generate_chunks_for_corpus",
     "load_chunks",
+    "load_embeddings",
     "match_metadata_filter",
+    "point_id",
     "reciprocal_rank_fusion",
     "save_chunks",
+    "save_embeddings",
     "sliding_word_windows",
     "split_section_preserving_lines",
     "summarize_chunk_stats",
