@@ -62,10 +62,15 @@ def build_report(
             split = str(manifest.get("benchmark", {}).get("split", "test"))
 
         gold_map = load_gold_map(split_path(benchmark_dir, split))
+        qrels_path = benchmark_dir / "qrels.jsonl"
         run_metrics: List[Dict[str, Any]] = []
         run_details: List[Dict[str, Any]] = []
         for run_dir in runs:
-            evaluated = evaluate_run_dir(run_dir, gold_map=gold_map)
+            evaluated = evaluate_run_dir(
+                run_dir,
+                gold_map=gold_map,
+                qrels_file=qrels_path if qrels_path.exists() else None,
+            )
             metrics = evaluated["metrics"]
             metrics["run_index"] = _run_index(run_dir)
             run_metrics.append(metrics)
@@ -115,7 +120,7 @@ def _fmt(value: Optional[float], digits: int = 3) -> str:
 
 def _write_markdown(report: Dict[str, Any], path: Path) -> Path:
     lines: List[str] = []
-    lines.append("# Laporan Perbandingan Konfigurasi B (B0 vs B1)")
+    lines.append("# Laporan Perbandingan Konfigurasi B")
     lines.append("")
     lines.append(f"Dibuat: {report['generated_at']}")
     lines.append("")
@@ -142,6 +147,10 @@ def _write_markdown(report: Dict[str, Any], path: Path) -> Path:
         ("retrieval.citation_precision", "Citation precision"),
         ("retrieval.citation_recall", "Citation recall"),
         ("cost.completion_tokens_mean", "Completion token (mean)"),
+        ("cost.latency_s.p50", "Latency generasi p50 (s)"),
+        ("cost.latency_s.p95", "Latency generasi p95 (s)"),
+        ("cost.retrieval_s.p50", "Latency retrieval p50 (s)"),
+        ("cost.retrieval_s.p95", "Latency retrieval p95 (s)"),
     ]
 
     header = "| Metrik | " + " | ".join(f"{cfg.upper()} (mean ± sd)" for cfg in configs) + " |"

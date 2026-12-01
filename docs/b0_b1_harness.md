@@ -130,3 +130,45 @@ over-abstain per slice, serta (bila ada retrieval) `evidence_recall`, `citation_
 - `qdrant_data/` dan `results/` sudah masuk `.gitignore`; artefak besar jangan di-commit.
 - B0/B1 **tidak** memakai Qdrant. Jalur embedding/indexing disiapkan untuk B2 (naive RAG) dan
   B3 (hybrid + reranker) yang memakai `benchmark_dev` untuk memilih konfigurasi.
+
+## 8. B3 hybrid RAG (BM25 + dense + RRF + reranker + metadata filter)
+
+B3 memakai prompt yang sama dengan B2; yang berubah hanya retrieval, sehingga delta B2→B3
+murni berasal dari hybrid/rerank/filter.
+
+```bash
+# Pilih konfigurasi retrieval di dev (jangan tuning di test)
+for m in bm25 dense hybrid_rrf hybrid_rerank; do
+  .venv/bin/python -m siram eval-retrieval --split dev --mode "$m" \
+    --top-k 10 --candidate-k 30 --rrf-k 60 \
+    --output "results/retrieval/dev_${m}.json"
+done
+
+# Ablation filter: hybrid+rerank tanpa vs dengan metadata filter
+.venv/bin/python -m siram eval-retrieval --split dev --mode hybrid_rerank --no-query-filters \
+  --output results/retrieval/dev_hybrid_rerank_nofilter.json
+.venv/bin/python -m siram eval-retrieval --split dev --mode hybrid_rerank \
+  --output results/retrieval/dev_hybrid_rerank_filter.json
+
+# B2 pembanding: dense tanpa filter
+.venv/bin/python -m siram generate --config b2 --split test --runs 3 \
+  --retrieval-mode dense --no-query-filters
+
+# B3: default --retrieval-mode otomatis hybrid_rerank
+.venv/bin/python -m siram generate --config b3 --split test --runs 3
+
+# Metrik jawaban + sitasi + latency (qrels dimuat otomatis)
+.venv/bin/python -m siram eval-answer --configs b0 b1 b2 b3
+```
+
+Ketentuan yang dijaga kode:
+
+- `eval-retrieval` hanya menilai query **answerable** secara default; pakai
+  `--include-unanswerable` bila ingin melihat perilaku pada qrel distraktor.
+- Metadata filter **tidak** dipakai mentah dari benchmark. `restrict_filters_to_query`
+  membuang filter yang nilainya tidak disebut eksplisit di teks query, karena sebagian
+  `filters` berasal dari metadata dokumen gold (berpotensi bocor).
+- `rrf_k`, `use_query_filters`, model reranker, dan `resolved_collection` tercatat di
+  `manifest.json`; laporan memuat latency generasi dan retrieval p50/p95.
+- Query tanpa filter yang disebut user tetap dijalankan tanpa filter, jadi klaim B3 harus
+  menyebut cakupan filter (berapa query yang benar-benar terfilter).

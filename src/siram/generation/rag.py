@@ -140,6 +140,7 @@ class RagRetriever:
             mode=retrieval.mode,
             filters=active_filters,
             candidate_k=max(retrieval.candidate_k, k),
+            rrf_k=retrieval.rrf_k,
             dedup_by_doc=retrieval.dedup_by_doc,
             expand_parent=False,
         )

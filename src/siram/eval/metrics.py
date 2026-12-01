@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from siram.retrieval.api import RPSRetrieverAPI
+from siram.retrieval.api import RPSRetrieverAPI, restrict_filters_to_query
 
 
 def compute_recall_at_k(
@@ -147,7 +147,9 @@ def evaluate_retrieval_pipeline(
         rel_ids = q_item.get("relevant_doc_ids", [])
         if not rel_ids:
             continue
-        active_filters = q_item.get("filters") if use_filters else None
+        active_filters = (
+            restrict_filters_to_query(q_item.get("filters"), q_text) if use_filters else None
+        )
 
         t0 = time.perf_counter()
         chunk_hits = api.search(

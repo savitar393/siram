@@ -190,13 +190,14 @@ def evaluate_items(
             "prompt_tokens": int(item.get("prompt_tokens") or 0),
             "completion_tokens": int(item.get("completion_tokens") or 0),
             "latency_s": float(item.get("total_s") or 0.0),
+            "retrieval_s": float(item.get("retrieval_s") or 0.0),
             "n_retrieved": int(item.get("n_retrieved") or len(item.get("retrieved") or [])),
         }
         if slice_name == "temporal_conflict":
             row["temporal_accuracy"] = temporal_accuracy(parsed, gold_answer)
 
         relevant = (qrels_map or {}).get(query_id)
-        if relevant:
+        if relevant and answerability == "answerable":
             retrieved_keys = [
                 (str(p.get("doc_id", "")), str(p.get("section", "")))
                 for p in (item.get("retrieved") or [])
@@ -318,6 +319,11 @@ def evaluate_items(
             "prompt_tokens_mean": round(mean(r["prompt_tokens"] for r in per_item), 2),
             "completion_tokens_mean": round(mean(r["completion_tokens"] for r in per_item), 2),
             "latency_s": summarize_latency([r["latency_s"] for r in per_item]),
+            "retrieval_s": summarize_latency(
+                [r["retrieval_s"] for r in per_item if r["retrieval_s"] > 0]
+            )
+            if any(r["retrieval_s"] > 0 for r in per_item)
+            else None,
         },
     }
     return {"aggregate": aggregate, "per_item": per_item}
@@ -398,6 +404,10 @@ def aggregate_across_runs(run_metrics: Sequence[Dict[str, Any]]) -> Dict[str, An
         ("retrieval", "citation_precision"),
         ("retrieval", "citation_recall"),
         ("cost", "completion_tokens_mean"),
+        ("cost", "latency_s.p50"),
+        ("cost", "latency_s.p95"),
+        ("cost", "retrieval_s.p50"),
+        ("cost", "retrieval_s.p95"),
     ]
 
     summary: Dict[str, Any] = {"n_runs": len(run_metrics), "metrics": {}}

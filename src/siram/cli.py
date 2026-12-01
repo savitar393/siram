@@ -418,7 +418,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
     import math
 
     from siram.io_utils import read_jsonl
-    from siram.retrieval.api import RPSRetrieverAPI
+    from siram.retrieval.api import RPSRetrieverAPI, restrict_filters_to_query
     from siram.retrieval.dense import QdrantDenseRetriever
     from siram.retrieval.embedder import Embedder
     from siram.retrieval.reranker import CrossEncoderReranker
@@ -475,8 +475,10 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
     api = RPSRetrieverAPI(dense_retriever=dense, bm25_retriever=bm25, reranker=reranker)
 
     usable = [q for q in queries if str(q.get("query_id")) in qrels_by_query]
+    if not args.include_unanswerable:
+        usable = [q for q in usable if str(q.get("answerability", "")).lower() == "answerable"]
     if not usable:
-        print("[ERROR] Tidak ada query pada split ini yang memiliki qrel relevance>=1.")
+        print("[ERROR] Tidak ada query answerable pada split ini yang memiliki qrel relevance>=1.")
         return 1
 
     def passage_key(hit: Dict[str, Any]) -> tuple:
@@ -487,12 +489,19 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
     for record in usable:
         query_id = str(record.get("query_id"))
         relevant = qrels_by_query[query_id]
+        raw_filters = record.get("filters") or None
+        filters = (
+            None
+            if args.no_query_filters
+            else restrict_filters_to_query(raw_filters, str(record.get("query", "")))
+        )
         hits = api.search(
             query=str(record.get("query", "")),
             top_k=args.top_k,
             mode=args.mode,
-            filters=record.get("filters") or None,
+            filters=filters,
             candidate_k=args.candidate_k,
+            rrf_k=args.rrf_k,
             dedup_by_doc=False,
         )
         ranked = [passage_key(hit) for hit in hits]
@@ -531,6 +540,8 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         "collection": collection,
         "split": args.split,
         "n_queries": len(per_query),
+        "use_query_filters": not args.no_query_filters,
+        "answerable_only": not args.include_unanswerable,
         "recall@5": mean("recall@5"),
         "recall@10": mean("recall@10"),
         "mrr@10": mean("mrr@10"),
@@ -560,7 +571,17 @@ def cmd_generate(args: argparse.Namespace) -> int:
         RagError,
         RetrievalConfig,
         SamplingParams,
+        resolve_config_name,
         run_generation,
+    )
+
+    try:
+        config_name = resolve_config_name(args.config)
+    except ValueError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    retrieval_mode = args.retrieval_mode or (
+        "hybrid_rerank" if config_name == "b3" else "dense"
     )
 
     config = GenerationConfig(
@@ -586,13 +607,15 @@ def cmd_generate(args: argparse.Namespace) -> int:
         embedding_model_name=args.embedding_model,
         reranker_model_name=args.reranker_model,
         retrieval=RetrievalConfig(
-            mode=args.retrieval_mode,
+            mode=retrieval_mode,
             strategy=args.strategy,
             collection=args.collection,
             qdrant_url=args.qdrant_url,
             top_k=args.context_top_k,
             candidate_k=args.candidate_k,
             max_chars_per_passage=args.max_chars_per_passage,
+            use_query_filters=not args.no_query_filters,
+            rrf_k=args.rrf_k,
         ),
     )
     try:
@@ -999,6 +1022,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_eret.add_argument("--mode", type=str, choices=["bm25", "dense", "hybrid_rrf", "hybrid_rerank"], default="dense")
     p_eret.add_argument("--top-k", type=int, default=10)
     p_eret.add_argument("--candidate-k", type=int, default=30)
+    p_eret.add_argument("--rrf-k", type=int, default=60)
+    p_eret.add_argument("--no-query-filters", action="store_true", help="Matikan metadata filter (untuk ablation A2)")
+    p_eret.add_argument("--include-unanswerable", action="store_true", help="Ikut nilai query unanswerable (default: hanya answerable)")
     p_eret.add_argument("--batch-size", type=int, default=32)
     p_eret.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
     p_eret.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
@@ -1006,7 +1032,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_eret.set_defaults(func=cmd_eval_retrieval)
 
     p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0/B1 pada split benchmark terkunci")
-    p_gen.add_argument("--config", type=str, default="b0", help="b0 atau b1")
+    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, atau b3")
     p_gen.add_argument("--split", type=str, default="test", choices=["train", "dev", "test", "all"])
     p_gen.add_argument("--runs", type=int, default=3)
     p_gen.add_argument("--limit", type=int, default=None)
@@ -1030,13 +1056,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--seed", type=int, default=42)
     p_gen.add_argument("--fewshot-k", type=int, default=6)
     p_gen.add_argument("--fewshot-seed", type=int, default=42)
-    # Parameter retrieval (dipakai konfigurasi RAG seperti b2)
-    p_gen.add_argument("--retrieval-mode", type=str, choices=["dense", "bm25", "hybrid_rrf", "hybrid_rerank"], default="dense")
+    # Parameter retrieval (dipakai konfigurasi RAG seperti b2/b3)
+    p_gen.add_argument("--retrieval-mode", type=str, choices=["dense", "bm25", "hybrid_rrf", "hybrid_rerank"], default=None, help="Default: dense, kecuali b3=hybrid_rerank")
     p_gen.add_argument("--strategy", type=str, default="section_aware", help="Strategi chunking untuk retrieval")
     p_gen.add_argument("--collection", type=str, default=None, help="Nama koleksi Qdrant (default: siram_{strategi}_{model}_{dim})")
     p_gen.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
     p_gen.add_argument("--context-top-k", type=int, default=5, help="Jumlah passage yang dimasukkan ke prompt")
     p_gen.add_argument("--candidate-k", type=int, default=30)
+    p_gen.add_argument("--rrf-k", type=int, default=60, help="Konstanta RRF untuk fusion BM25+dense")
+    p_gen.add_argument("--no-query-filters", action="store_true", help="Jangan pakai metadata filter (baseline B2 non-filter)")
     p_gen.add_argument("--max-chars-per-passage", type=int, default=1200)
     p_gen.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
     p_gen.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)

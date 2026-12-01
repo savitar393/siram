@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -10,6 +11,31 @@ from siram.retrieval.chunking import load_chunks
 from siram.retrieval.dense import QdrantDenseRetriever
 from siram.retrieval.reranker import CrossEncoderReranker
 from siram.retrieval.sparse import BM25SparseRetriever, reciprocal_rank_fusion
+
+
+def restrict_filters_to_query(
+    filters: Optional[Dict[str, Any]],
+    query: str,
+) -> Optional[Dict[str, Any]]:
+    """Buang filter yang nilainya tidak disebut eksplisit di query.
+
+    Filter benchmark sebagian berasal dari metadata dokumen gold. Memakainya
+    tanpa cek membocorkan petunjuk jawaban ke retrieval (mis. prodi yang tidak
+    pernah disebut user), jadi hanya nilai yang muncul utuh di query yang dipakai.
+    """
+    if not filters:
+        return None
+    normalized_query = " ".join(str(query).casefold().split())
+    kept = {
+        key: value
+        for key, value in filters.items()
+        if value
+        and re.search(
+            rf"(?<!\w){re.escape(' '.join(str(value).casefold().split()))}(?!\w)",
+            normalized_query,
+        )
+    }
+    return kept or None
 
 
 def _extract_parent_text_map(chunks: List[Dict[str, Any]]) -> Dict[str, str]:

@@ -24,6 +24,9 @@ CONFIG_PROMPTS: Dict[str, str] = {
     "b0": "b0_zero_shot@v1",
     "b1": "b1_structured@v1",
     "b2": "b2_naive_rag@v2",
+    # B3 hanya mengubah retrieval (hybrid + rerank + filter), bukan prompt:
+    # memakai prompt B2 agar delta B2->B3 murni berasal dari retrieval.
+    "b3": "b2_naive_rag@v2",
 }
 
 # Konfigurasi yang belum memakai retrieval; sitasi tidak boleh dikarang.
@@ -31,6 +34,7 @@ CONFIG_ALLOWS_CITATIONS: Dict[str, bool] = {
     "b0": False,
     "b1": False,
     "b2": True,
+    "b3": True,
 }
 
 # Konfigurasi yang membutuhkan retrieval (Qdrant) saat generasi.
@@ -38,6 +42,7 @@ CONFIG_REQUIRES_RETRIEVAL: Dict[str, bool] = {
     "b0": False,
     "b1": False,
     "b2": True,
+    "b3": True,
 }
 
 VALID_RUN_CONFIGS = tuple(CONFIG_PROMPTS.keys())
@@ -59,6 +64,7 @@ class RetrievalConfig:
     max_chars_per_passage: int = 1200
     dedup_by_doc: bool = False
     use_query_filters: bool = True
+    rrf_k: int = 60
 
     def resolved_collection(self, embedding_slug: str, dim: int, prefix: str = "siram") -> str:
         if self.collection:
@@ -76,6 +82,7 @@ class RetrievalConfig:
             "max_chars_per_passage": self.max_chars_per_passage,
             "dedup_by_doc": self.dedup_by_doc,
             "use_query_filters": self.use_query_filters,
+            "rrf_k": self.rrf_k,
         }
 
 

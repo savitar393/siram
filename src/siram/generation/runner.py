@@ -39,6 +39,7 @@ from siram.generation.fewshot import (
 )
 from siram.generation.prompts import build_messages, get_prompt, prompt_metadata
 from siram.generation.rag import RagRetriever, build_context, rewrite_citations
+from siram.retrieval.api import restrict_filters_to_query
 from siram.generation.schema import (
     coerce_output,
     extract_json_object,
@@ -306,10 +307,17 @@ def run_generation(
             passages = []
             context = None
             rewriter = None
+            filters = None
             if retriever is not None:
                 t_ret = time.perf_counter()
                 try:
-                    passages = retriever.retrieve(query, filters=record.get("filters") or None)
+                    raw_filters = record.get("filters") or None
+                    filters = (
+                        restrict_filters_to_query(raw_filters, query)
+                        if run_cfg.retrieval.use_query_filters
+                        else None
+                    )
+                    passages = retriever.retrieve(query, filters=filters)
                 except Exception as exc:  # noqa: BLE001 - retrieval gagal untuk satu item
                     passages = []
                     retrieval_error = str(exc)
@@ -367,6 +375,7 @@ def run_generation(
                 "created_at": datetime.now().isoformat(),
                 "retrieval_s": round(retrieval_s, 4),
                 "retrieval_error": retrieval_error,
+                "filters_used": filters or None,
                 "retrieved": [passage.as_dict() for passage in passages],
                 "n_retrieved": len(passages),
                 **outcome,
@@ -413,6 +422,8 @@ def run_generation(
             "retrieval": (
                 {
                     **run_cfg.retrieval.as_dict(),
+                    "reranker_model": run_cfg.reranker_model_name,
+                    "n_items_with_filter": sum(1 for row in rows if row.get("filters_used")),
                     "resolved_collection": retriever.collection_name if retriever else None,
                 }
                 if use_retrieval
