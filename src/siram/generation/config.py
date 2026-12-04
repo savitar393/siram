@@ -27,6 +27,9 @@ CONFIG_PROMPTS: Dict[str, str] = {
     # B3 hanya mengubah retrieval (hybrid + rerank + filter), bukan prompt:
     # memakai prompt B2 agar delta B2->B3 murni berasal dari retrieval.
     "b3": "b2_naive_rag@v2",
+    # B4 = RAG self-corrective/adaptive. Prompt generator tetap B2 (kontrak output
+    # sama); yang berubah hanya kebijakan retrieval + verifikasi klaim.
+    "b4": "b2_naive_rag@v2",
 }
 
 # Konfigurasi yang belum memakai retrieval; sitasi tidak boleh dikarang.
@@ -35,6 +38,7 @@ CONFIG_ALLOWS_CITATIONS: Dict[str, bool] = {
     "b1": False,
     "b2": True,
     "b3": True,
+    "b4": True,
 }
 
 # Konfigurasi yang membutuhkan retrieval (Qdrant) saat generasi.
@@ -43,6 +47,7 @@ CONFIG_REQUIRES_RETRIEVAL: Dict[str, bool] = {
     "b1": False,
     "b2": True,
     "b3": True,
+    "b4": True,
 }
 
 VALID_RUN_CONFIGS = tuple(CONFIG_PROMPTS.keys())
@@ -83,6 +88,42 @@ class RetrievalConfig:
             "dedup_by_doc": self.dedup_by_doc,
             "use_query_filters": self.use_query_filters,
             "rrf_k": self.rrf_k,
+        }
+
+
+@dataclass(frozen=True)
+class AdaptiveConfig:
+    """Kebijakan self-corrective/adaptive RAG (B4).
+
+    ``planner`` menentukan cara query dipecah: ``deterministic`` (default, tanpa
+    panggilan model) atau ``llm`` (satu panggilan tambahan; gagal -> fallback ke
+    deterministik). ``sufficiency_threshold`` dan ``claim_overlap_threshold``
+    adalah ambang heuristik yang WAJIB dikalibrasi di split dev, bukan test.
+    """
+
+    planner: str = "deterministic"
+    max_subqueries: int = 2
+    sufficiency_threshold: float = 0.5
+    max_retrieval_retries: int = 2
+    widen_factor: int = 2
+    relax_filters_on_retry: bool = True
+    use_verifier: bool = True
+    claim_overlap_threshold: float = 0.5
+    max_verify_repairs: int = 1
+    force_abstain_on_fail: bool = True
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "planner": self.planner,
+            "max_subqueries": self.max_subqueries,
+            "sufficiency_threshold": self.sufficiency_threshold,
+            "max_retrieval_retries": self.max_retrieval_retries,
+            "widen_factor": self.widen_factor,
+            "relax_filters_on_retry": self.relax_filters_on_retry,
+            "use_verifier": self.use_verifier,
+            "claim_overlap_threshold": self.claim_overlap_threshold,
+            "max_verify_repairs": self.max_verify_repairs,
+            "force_abstain_on_fail": self.force_abstain_on_fail,
         }
 
 
@@ -142,6 +183,7 @@ class GenerationConfig:
     embedding_model_name: str = DEFAULT_EMBEDDING_MODEL
     reranker_model_name: str = DEFAULT_RERANKER_MODEL
     retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
+    adaptive: AdaptiveConfig = field(default_factory=AdaptiveConfig)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "results_dir", Path(self.results_dir))

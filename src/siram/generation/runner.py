@@ -39,6 +39,12 @@ from siram.generation.fewshot import (
 )
 from siram.generation.prompts import build_messages, get_prompt, prompt_metadata
 from siram.generation.rag import RagRetriever, build_context, rewrite_citations
+from siram.generation.adaptive import (
+    build_verifier_instruction,
+    run_adaptive_retrieval,
+    summarize_adaptive,
+    verify_claims,
+)
 from siram.retrieval.api import restrict_filters_to_query
 from siram.generation.schema import (
     coerce_output,
@@ -201,6 +207,87 @@ def _call_with_repair(
     }
 
 
+def _apply_verifier(
+    outcome: Dict[str, Any],
+    *,
+    passages: Sequence[Any],
+    messages: List[Dict[str, str]],
+    run_cfg: GenerationConfig,
+    client: Any,
+    allow_citations: bool,
+    citation_rewriter=None,
+) -> Dict[str, Any]:
+    """Verifikasi klaim B4 + satu repair terbatas + abstain bila tetap gagal."""
+    adaptive = run_cfg.adaptive
+    if not adaptive.use_verifier:
+        return outcome
+
+    verification = verify_claims(outcome.get("parsed"), passages, adaptive.claim_overlap_threshold)
+
+    if (
+        not verification.verifier_passed
+        and adaptive.max_verify_repairs > 0
+        and outcome.get("valid")
+    ):
+        repair_messages = list(messages)
+        repair_messages.append(
+            {"role": "assistant", "content": str(outcome.get("raw_output") or "")}
+        )
+        repair_messages.append(
+            {
+                "role": "user",
+                "content": build_verifier_instruction(verification.unsupported_claims),
+            }
+        )
+        try:
+            repaired = _call_with_repair(
+                client,
+                repair_messages,
+                run_cfg,
+                json_mode=run_cfg.json_mode,
+                allow_citations=allow_citations,
+                citation_rewriter=citation_rewriter,
+            )
+        except GenerationError:
+            repaired = None
+        if repaired is not None and repaired.get("valid"):
+            for key in ("prompt_tokens", "completion_tokens"):
+                repaired[key] = int(repaired.get(key) or 0) + int(outcome.get(key) or 0)
+            for key in ("total_s", "eval_s"):
+                repaired[key] = float(repaired.get(key) or 0.0) + float(outcome.get(key) or 0.0)
+            repaired["tokens_per_second"] = (
+                round(repaired["completion_tokens"] / repaired["eval_s"], 3)
+                if repaired["eval_s"] > 0
+                else 0.0
+            )
+            repaired["adaptive_repairs"] = 1
+            outcome = repaired
+            verification = verify_claims(
+                outcome.get("parsed"), passages, adaptive.claim_overlap_threshold
+            )
+
+    outcome["n_claims"] = verification.n_claims
+    outcome["n_claims_verified"] = verification.n_claims_verified
+    outcome["unsupported_claims"] = verification.unsupported_claims
+    outcome["verifier_passed"] = verification.verifier_passed
+    outcome.setdefault("adaptive_repairs", 0)
+
+    if not verification.verifier_passed and adaptive.force_abstain_on_fail:
+        parsed = outcome.get("parsed")
+        if isinstance(parsed, dict):
+            parsed = dict(parsed)
+            parsed["answer"] = ""
+            parsed["abstain_reason"] = (
+                str(parsed.get("abstain_reason") or "").strip()
+                or "verifier: tidak ada klaim yang didukung sitasi terverifikasi"
+            )
+            parsed["verdict"] = "unknown"
+            parsed["citations"] = []
+            outcome["parsed"] = parsed
+            outcome["verifier_abstained"] = True
+    return outcome
+
+
 def run_generation(
     config_name: str,
     split: str = "test",
@@ -308,27 +395,39 @@ def run_generation(
             context = None
             rewriter = None
             filters = None
+            adaptive_result = None
+            retrieval_error = ""
             if retriever is not None:
                 t_ret = time.perf_counter()
                 try:
                     raw_filters = record.get("filters") or None
-                    filters = (
-                        restrict_filters_to_query(raw_filters, query)
-                        if run_cfg.retrieval.use_query_filters
-                        else None
-                    )
-                    passages = retriever.retrieve(query, filters=filters)
+                    if config_name == "b4":
+                        adaptive_result = run_adaptive_retrieval(
+                            retriever, run_cfg, query, raw_filters, client=active_client
+                        )
+                        passages = adaptive_result.passages
+                        filters = adaptive_result.filters
+                        context = adaptive_result.context
+                    else:
+                        filters = (
+                            restrict_filters_to_query(raw_filters, query)
+                            if run_cfg.retrieval.use_query_filters
+                            else None
+                        )
+                        passages = retriever.retrieve(query, filters=filters)
+                        context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
+                    rewriter = lambda obj, _p=passages: rewrite_citations(obj, _p)
                 except Exception as exc:  # noqa: BLE001 - retrieval gagal untuk satu item
                     passages = []
                     retrieval_error = str(exc)
-                else:
-                    retrieval_error = ""
-                retrieval_s = time.perf_counter() - t_ret
-                context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
-                rewriter = lambda obj, _p=passages: rewrite_citations(obj, _p)
+                    context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
+                retrieval_s = (
+                    adaptive_result.retrieval_s
+                    if adaptive_result is not None
+                    else time.perf_counter() - t_ret
+                )
             else:
                 retrieval_s = 0.0
-                retrieval_error = ""
             messages = build_messages(prompt_id, query, fewshot_examples, context=context)
             try:
                 outcome = _call_with_repair(
@@ -359,6 +458,16 @@ def run_generation(
                     "model": cfg.model,
                     "digest": model_digest,
                 }
+            if config_name == "b4":
+                outcome = _apply_verifier(
+                    outcome,
+                    passages=passages,
+                    messages=messages,
+                    run_cfg=run_cfg,
+                    client=active_client,
+                    allow_citations=allow_citations,
+                    citation_rewriter=rewriter,
+                )
             row = {
                 "schema_version": RESULT_SCHEMA_VERSION,
                 "config": config_name,
@@ -380,6 +489,24 @@ def run_generation(
                 "n_retrieved": len(passages),
                 **outcome,
             }
+            if config_name == "b4":
+                row["retrieval_attempts"] = adaptive_result.attempts if adaptive_result else 0
+                row["sufficiency_scores"] = (
+                    adaptive_result.sufficiency_scores if adaptive_result else []
+                )
+                row["n_subqueries"] = adaptive_result.n_subqueries if adaptive_result else 0
+                row["planner"] = (
+                    adaptive_result.plan.planner if adaptive_result else run_cfg.adaptive.planner
+                )
+                if adaptive_result is not None and adaptive_result.plan.planner == "llm":
+                    row["planner_tokens"] = (
+                        adaptive_result.plan.prompt_tokens + adaptive_result.plan.completion_tokens
+                    )
+                    row["prompt_tokens"] = int(row.get("prompt_tokens") or 0) + adaptive_result.plan.prompt_tokens
+                    row["completion_tokens"] = (
+                        int(row.get("completion_tokens") or 0) + adaptive_result.plan.completion_tokens
+                    )
+                    row["total_s"] = float(row.get("total_s") or 0.0) + adaptive_result.plan.total_s
             new_rows.append(row)
 
         rows = existing_rows + new_rows
@@ -428,6 +555,9 @@ def run_generation(
                 }
                 if use_retrieval
                 else None
+            ),
+            "adaptive": (
+                summarize_adaptive(rows, run_cfg.adaptive) if config_name == "b4" else None
             ),
             "benchmark": {
                 "split": split,

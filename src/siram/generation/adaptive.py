@@ -1,0 +1,349 @@
+"""Komponen self-corrective/adaptive RAG (B4).
+
+Empat fitur spec B4 dipetakan ke fungsi murni di sini agar dapat diuji tanpa
+Qdrant/Ollama:
+
+1. **query planner**   -> :func:`make_plan` (deterministik default, ``llm`` opsional)
+2. **sufficiency score** -> :func:`evidence_sufficiency`
+3. **retry bounded**   -> :func:`run_adaptive_retrieval`
+4. **claim verifier**  -> :func:`verify_claims` (+ :func:`build_verifier_instruction`)
+
+Ambang ``sufficiency_threshold`` dan ``claim_overlap_threshold`` bersifat
+heuristik; kalibrasi di split **dev**, bukan test (lihat docs/project.md).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Sequence
+
+from siram.generation.config import AdaptiveConfig, GenerationConfig
+from siram.generation.rag import RetrievedPassage, build_context, _quote_supported
+from siram.generation.schema import extract_json_object
+from siram.retrieval.api import restrict_filters_to_query
+
+# ---------------------------------------------------------------- query planner
+
+PLANNER_SYSTEM = (
+    "Anda merancang rencana pencarian untuk sistem RAG RPS akademik. "
+    "Kembalikan HANYA satu objek JSON: "
+    '{"subqueries": ["...", "..."], "filters": {"prodi": "...", "kode_fakultas": "..."}}. '
+    "Pecah pertanyaan majemuk menjadi sub-pertanyaan yang mandiri (maks beberapa). "
+    "Isi filters HANYA dengan nilai yang benar-benar disebut di pertanyaan; kosongkan bila ragu."
+)
+PLANNER_USER = "Pertanyaan: {query}"
+
+_CLAUSE_SPLIT = re.compile(r"\s+dan\s+|\s+serta\s+|;|\?|\n", re.IGNORECASE)
+_WORD = re.compile(r"[^a-z0-9]+")
+STOPWORDS = frozenset(
+    {
+        "yang", "untuk", "dengan", "pada", "dari", "adalah", "dalam", "akan",
+        "tidak", "atau", "dan", "ini", "itu", "apa", "serta", "agar", "agar",
+        "adakah", "apakah", "bagaimana", "the", "and", "for", "with",
+    }
+)
+
+
+@dataclass
+class QueryPlan:
+    subqueries: List[str]
+    filters: Optional[Dict[str, Any]]
+    planner: str
+    prompt_fingerprint: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_s: float = 0.0
+
+
+def planner_prompt_fingerprint() -> str:
+    blob = f"{PLANNER_SYSTEM}\n{PLANNER_USER}".encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def deterministic_subqueries(query: str, max_subqueries: int = 2) -> List[str]:
+    """Pecah query majemuk tanpa panggilan model; selalu mempertahankan query asli."""
+    base = " ".join(str(query).split()).strip()
+    if not base:
+        return []
+    parts: List[str] = [base]
+    for raw in _CLAUSE_SPLIT.split(base):
+        candidate = " ".join(raw.split()).strip(" ,.")
+        if len(candidate.split()) >= 3 and candidate.casefold() not in {p.casefold() for p in parts}:
+            parts.append(candidate)
+    return parts[: max(1, int(max_subqueries))]
+
+
+def make_plan(
+    query: str,
+    filters: Optional[Dict[str, Any]],
+    adaptive: AdaptiveConfig,
+    config: GenerationConfig,
+    client: Optional[Any] = None,
+) -> QueryPlan:
+    if adaptive.planner == "llm" and client is not None:
+        try:
+            return _plan_with_llm(client, config, query, filters, adaptive.max_subqueries)
+        except Exception:  # noqa: BLE001 - planner LLM gagal -> fallback deterministik
+            pass
+    return QueryPlan(
+        subqueries=deterministic_subqueries(query, adaptive.max_subqueries),
+        filters=filters,
+        planner="deterministic",
+    )
+
+
+def _plan_with_llm(
+    client: Any,
+    config: GenerationConfig,
+    query: str,
+    filters: Optional[Dict[str, Any]],
+    max_subqueries: int,
+) -> QueryPlan:
+    messages = [
+        {"role": "system", "content": PLANNER_SYSTEM},
+        {"role": "user", "content": PLANNER_USER.format(query=query)},
+    ]
+    t0 = time.perf_counter()
+    result = client.chat(
+        messages,
+        options=config.sampling.to_options(),
+        json_mode=True,
+        think=False,
+        keep_alive=config.keep_alive,
+        model=config.model,
+    )
+    total_s = time.perf_counter() - t0
+    obj = extract_json_object(result.content)
+    if not isinstance(obj, dict):
+        raise ValueError("planner LLM tidak mengembalikan objek JSON")
+    subqueries = [str(s).strip() for s in (obj.get("subqueries") or []) if str(s).strip()]
+    if not subqueries:
+        raise ValueError("planner LLM tidak mengembalikan subqueries")
+    raw_filters = obj.get("filters") if isinstance(obj.get("filters"), dict) else filters
+    clamped = restrict_filters_to_query(raw_filters, query)
+    return QueryPlan(
+        subqueries=subqueries[: max(1, int(max_subqueries))],
+        filters=clamped,
+        planner="llm",
+        prompt_fingerprint=planner_prompt_fingerprint(),
+        prompt_tokens=int(result.prompt_tokens or 0),
+        completion_tokens=int(result.completion_tokens or 0),
+        total_s=total_s,
+    )
+
+
+# ------------------------------------------------------------ sufficiency score
+
+def _terms(text: str) -> List[str]:
+    return [t for t in _WORD.split(str(text).casefold()) if len(t) >= 4 and t not in STOPWORDS]
+
+
+def evidence_sufficiency(
+    passages: Sequence[RetrievedPassage],
+    query: str,
+    top_k: int = 5,
+) -> float:
+    """Proxy kecukupan bukti (0..1): cakupan term query + keragaman dokumen.
+
+    Tidak memakai skor mentah retrieval karena skalanya berbeda antar-mode
+    (cosine vs logit reranker).
+    """
+    if not passages:
+        return 0.0
+    query_terms = set(_terms(query))
+    passage_terms: set = set()
+    for passage in passages:
+        passage_terms.update(_terms(passage.text))
+    coverage = (len(query_terms & passage_terms) / len(query_terms)) if query_terms else 0.0
+    keys = {(p.doc_id, p.section) for p in passages if p.doc_id}
+    diversity = len(keys) / len(passages) if passages else 0.0
+    return round(0.7 * coverage + 0.3 * diversity, 4)
+
+
+# ----------------------------------------------------------------- claim verifier
+
+@dataclass
+class VerificationResult:
+    n_claims: int
+    n_claims_verified: int
+    unsupported_claims: List[str]
+    verifier_passed: bool
+    n_verified_citations: int
+
+
+def _overlap(tokens_a: set, tokens_b: Sequence[str]) -> float:
+    if not tokens_a:
+        return 0.0
+    return len(tokens_a & set(tokens_b)) / len(tokens_a)
+
+
+def verify_claims(
+    parsed: Optional[Dict[str, Any]],
+    passages: Sequence[RetrievedPassage],
+    overlap_threshold: float = 0.5,
+) -> VerificationResult:
+    """Verifikasi tiap klaim terhadap passage yang sitasinya lolos kutipan verbatim."""
+    if not isinstance(parsed, dict):
+        return VerificationResult(0, 0, [], False, 0)
+
+    claims = [str(c).strip() for c in (parsed.get("claims") or []) if str(c).strip()]
+    by_key = {(p.doc_id, p.section): p for p in passages}
+    verified_passages: List[RetrievedPassage] = []
+    n_verified_citations = 0
+    for citation in parsed.get("citations") or []:
+        if not isinstance(citation, dict):
+            continue
+        passage = by_key.get((str(citation.get("doc_id", "")), str(citation.get("section", ""))))
+        quote = str(citation.get("quote") or "")
+        if passage is not None and quote and _quote_supported(quote, passage.text):
+            n_verified_citations += 1
+            verified_passages.append(passage)
+
+    unsupported: List[str] = []
+    n_verified = 0
+    for claim in claims:
+        claim_tokens = set(_terms(claim))
+        supported = any(
+            _overlap(claim_tokens, _terms(passage.text)) >= overlap_threshold
+            for passage in verified_passages
+        )
+        if supported:
+            n_verified += 1
+        else:
+            unsupported.append(claim)
+
+    if claims:
+        passed = n_verified == len(claims) and n_verified_citations > 0
+    else:
+        passed = n_verified_citations > 0
+    return VerificationResult(len(claims), n_verified, unsupported, passed, n_verified_citations)
+
+
+def build_verifier_instruction(unsupported_claims: Sequence[str]) -> str:
+    detail = "; ".join(str(c) for c in list(unsupported_claims)[:5]) or "klaim tanpa sitasi terverifikasi"
+    return (
+        "Verifikasi menemukan klaim tanpa dukungan kutipan verbatim: "
+        f"{detail}. Kirim ulang HANYA satu objek JSON. Buang klaim yang tidak didukung passage, "
+        "pastikan setiap klaim memiliki citations[].quote yang VERBATIM dari passage, atau abstain "
+        '(answer="" dan abstain_reason terisi) bila tidak ada bukti.'
+    )
+
+
+# --------------------------------------------------------------- adaptive retry
+
+@dataclass
+class AdaptiveRetrievalResult:
+    passages: List[RetrievedPassage]
+    filters: Optional[Dict[str, Any]]
+    context: str
+    retrieval_s: float
+    attempts: int
+    sufficiency_scores: List[float]
+    n_subqueries: int
+    plan: QueryPlan
+
+    @property
+    def sufficiency_gain(self) -> float:
+        if len(self.sufficiency_scores) < 2:
+            return 0.0
+        return round(self.sufficiency_scores[-1] - self.sufficiency_scores[0], 4)
+
+
+def _rerank(merged: Dict[str, RetrievedPassage], top_k: int) -> List[RetrievedPassage]:
+    ordered = sorted(merged.values(), key=lambda p: (p.score, -p.rank), reverse=True)[:top_k]
+    for index, passage in enumerate(ordered, start=1):
+        passage.marker = f"S{index}"
+        passage.rank = index
+    return ordered
+
+
+def run_adaptive_retrieval(
+    retriever: Any,
+    config: GenerationConfig,
+    query: str,
+    raw_filters: Optional[Dict[str, Any]] = None,
+    client: Optional[Any] = None,
+) -> AdaptiveRetrievalResult:
+    """Retrieve dengan retry terbatas sampai skor kecukupan bukti tercapai."""
+    retrieval = config.retrieval
+    adaptive = config.adaptive
+    filters = (
+        restrict_filters_to_query(raw_filters, query) if retrieval.use_query_filters else None
+    )
+    plan = make_plan(query, filters, adaptive, config, client=client)
+
+    active_filters = plan.filters
+    top_k = int(retrieval.top_k)
+    merged: Dict[str, RetrievedPassage] = {}
+    scores: List[float] = []
+    attempts = 0
+    retrieval_s = 0.0
+    max_attempts = max(1, int(adaptive.max_retrieval_retries) + 1)
+
+    for attempt in range(1, max_attempts + 1):
+        t0 = time.perf_counter()
+        for subquery in plan.subqueries:
+            for passage in retriever.retrieve(subquery, filters=active_filters, top_k=top_k):
+                merged.setdefault(passage.chunk_id, passage)
+        retrieval_s += time.perf_counter() - t0
+
+        scored = _rerank(merged, top_k)
+        score = evidence_sufficiency(scored, query, top_k=top_k)
+        scores.append(score)
+        attempts = attempt
+        if score >= adaptive.sufficiency_threshold or attempt >= max_attempts:
+            break
+        top_k = min(top_k * int(adaptive.widen_factor), 50)
+        if adaptive.relax_filters_on_retry:
+            active_filters = None
+
+    passages = _rerank(merged, int(retrieval.top_k))
+    context = build_context(passages, retrieval.max_chars_per_passage)
+    return AdaptiveRetrievalResult(
+        passages=passages,
+        filters=active_filters,
+        context=context,
+        retrieval_s=retrieval_s,
+        attempts=attempts,
+        sufficiency_scores=scores,
+        n_subqueries=len(plan.subqueries),
+        plan=plan,
+    )
+
+
+# ------------------------------------------------------------------- reporting
+
+def summarize_adaptive(rows: Sequence[Dict[str, Any]], adaptive: AdaptiveConfig) -> Dict[str, Any]:
+    """Agregat manifest B4: retry benefit, failure, dan biaya tambahan."""
+    n = len(rows)
+    attempts = [int(row.get("retrieval_attempts") or 1) for row in rows]
+    gains: List[float] = []
+    for row in rows:
+        scores = row.get("sufficiency_scores") or []
+        gains.append(float(scores[-1]) - float(scores[0]) if len(scores) >= 2 else 0.0)
+    unsupported = [len(row.get("unsupported_claims") or []) for row in rows]
+    verifier_rows = [row for row in rows if "verifier_passed" in row]
+
+    def _mean(values: Sequence[float]) -> float:
+        return round(sum(values) / n, 4) if n else 0.0
+
+    return {
+        **adaptive.as_dict(),
+        "planner_prompt_fingerprint": planner_prompt_fingerprint(),
+        "n_items": n,
+        "retry_rate": round(sum(1 for a in attempts if a > 1) / n, 4) if n else 0.0,
+        "mean_attempts": round(sum(attempts) / n, 3) if n else 0.0,
+        "mean_sufficiency_gain": _mean(gains),
+        "retry_benefit_rate": round(sum(1 for g in gains if g > 0) / n, 4) if n else 0.0,
+        "unsupported_claim_rate": _mean(unsupported),
+        "verifier_pass_rate": (
+            round(sum(1 for row in verifier_rows if row.get("verifier_passed")) / len(verifier_rows), 4)
+            if verifier_rows
+            else None
+        ),
+        "n_verifier_abstained": sum(1 for row in rows if row.get("verifier_abstained")),
+        "adaptive_repairs_total": sum(int(row.get("adaptive_repairs") or 0) for row in rows),
+    }

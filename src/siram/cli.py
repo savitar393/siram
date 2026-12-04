@@ -565,6 +565,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
 def cmd_generate(args: argparse.Namespace) -> int:
     """Jalankan harness generasi B0/B1 pada split benchmark terkunci."""
     from siram.generation import (
+        AdaptiveConfig,
         FewShotLeakageError,
         GenerationConfig,
         GenerationError,
@@ -581,7 +582,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(f"[ERROR] {exc}")
         return 1
     retrieval_mode = args.retrieval_mode or (
-        "hybrid_rerank" if config_name == "b3" else "dense"
+        "hybrid_rerank" if config_name in ("b3", "b4") else "dense"
     )
 
     config = GenerationConfig(
@@ -616,6 +617,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
             max_chars_per_passage=args.max_chars_per_passage,
             use_query_filters=not args.no_query_filters,
             rrf_k=args.rrf_k,
+        ),
+        adaptive=AdaptiveConfig(
+            planner=args.planner,
+            sufficiency_threshold=args.adaptive_sufficiency_threshold,
+            max_retrieval_retries=args.adaptive_max_retries,
+            use_verifier=not args.no_verifier,
         ),
     )
     try:
@@ -1066,6 +1073,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--rrf-k", type=int, default=60, help="Konstanta RRF untuk fusion BM25+dense")
     p_gen.add_argument("--no-query-filters", action="store_true", help="Jangan pakai metadata filter (baseline B2 non-filter)")
     p_gen.add_argument("--max-chars-per-passage", type=int, default=1200)
+    # B4 adaptive RAG
+    p_gen.add_argument(
+        "--planner",
+        type=str,
+        choices=["deterministic", "llm"],
+        default="deterministic",
+        help="Cara query planner B4 memecah pertanyaan (default: deterministic)",
+    )
+    p_gen.add_argument(
+        "--adaptive-max-retries",
+        type=int,
+        default=2,
+        help="Batas retry retrieval B4 saat bukti belum cukup",
+    )
+    p_gen.add_argument(
+        "--adaptive-sufficiency-threshold",
+        type=float,
+        default=0.5,
+        help="Ambang skor kecukupan bukti B4 (kalibrasi di dev)",
+    )
+    p_gen.add_argument(
+        "--no-verifier",
+        action="store_true",
+        help="Matikan claim verifier B4 (untuk ablation A3)",
+    )
     p_gen.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
     p_gen.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
     p_gen.add_argument("--no-progress", action="store_true")

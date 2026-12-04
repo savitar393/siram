@@ -13,6 +13,7 @@ from siram.generation.client import (
     summarize_latency,
 )
 from siram.generation.config import (
+    AdaptiveConfig,
     CONFIG_PROMPTS,
     GenerationConfig,
     RetrievalConfig,
@@ -41,6 +42,12 @@ from siram.generation.prompts import (
     prompt_metadata,
 )
 from siram.generation.runner import RunSummary, run_generation
+from siram.generation.adaptive import (
+    evidence_sufficiency,
+    run_adaptive_retrieval,
+    summarize_adaptive,
+    verify_claims,
+)
 from siram.generation.rag import (
     RagError,
     RagRetriever,
@@ -61,6 +68,7 @@ from siram.generation.schema import (
 )
 
 __all__ = [
+    "AdaptiveConfig",
     "CONFIG_PROMPTS",
     "ChatResult",
     "FewShotLeakageError",
@@ -87,6 +95,7 @@ __all__ = [
     "coerce_output",
     "contract_text",
     "describe_examples",
+    "evidence_sufficiency",
     "extract_json_object",
     "get_prompt",
     "load_fewshot_pool",
@@ -100,8 +109,11 @@ __all__ = [
     "resolve_config_name",
     "resolve_marker",
     "rewrite_citations",
+    "run_adaptive_retrieval",
     "run_generation",
     "select_examples",
     "split_path",
+    "summarize_adaptive",
     "summarize_latency",
+    "verify_claims",
 ]

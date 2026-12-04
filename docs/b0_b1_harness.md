@@ -172,3 +172,47 @@ Ketentuan yang dijaga kode:
   `manifest.json`; laporan memuat latency generasi dan retrieval p50/p95.
 - Query tanpa filter yang disebut user tetap dijalankan tanpa filter, jadi klaim B3 harus
   menyebut cakupan filter (berapa query yang benar-benar terfilter).
+
+## 9. B4 self-corrective/adaptive RAG
+
+B4 memakai prompt generator dan retrieval parent yang sama dengan B3
+(`b2_naive_rag@v2`, `hybrid_rerank`), sehingga delta B3→B4 murni berasal dari
+kebijakan adaptif: query planner, skor kecukupan bukti, retry terbatas, dan
+claim verifier.
+
+```bash
+# Kalibrasi ambang di dev (jangan di test)
+.venv/bin/python -m siram generate --config b4 --split dev --runs 3
+
+# Evaluasi test
+.venv/bin/python -m siram generate --config b4 --split test --runs 3
+.venv/bin/python -m siram eval-answer --configs b0 b1 b2 b3 b4
+
+# Ablation A3: tanpa claim verifier
+.venv/bin/python -m siram generate --config b4 --split test --runs 3 \
+  --no-verifier --results-dir results/a3_noverifier
+```
+
+Flag B4:
+
+| Flag | Default | Arti |
+|---|---|---|
+| `--planner` | `deterministic` | `deterministic` (tanpa panggilan model) atau `llm` |
+| `--adaptive-max-retries` | `2` | Batas retry retrieval saat bukti belum cukup |
+| `--adaptive-sufficiency-threshold` | `0.5` | Ambang skor kecukupan (kalibrasi di dev) |
+| `--no-verifier` | mati | Matikan claim verifier (ablation A3) |
+
+Bukti yang dicatat per item: `retrieval_attempts`, `sufficiency_scores`,
+`n_subqueries`, `planner`, `n_claims`, `n_claims_verified`, `unsupported_claims`,
+`verifier_passed`, `verifier_abstained`, `adaptive_repairs`. Manifest memuat blok
+`adaptive` dengan `retry_rate`, `mean_sufficiency_gain`, `retry_benefit_rate`,
+`unsupported_claim_rate`, `verifier_pass_rate`, dan `adaptive_repairs_total`.
+
+Catatan metodologis:
+
+- `evidence_sufficiency` adalah proxy heuristik (cakupan term query + keragaman
+  dokumen), bukan skor terkalibrasi; jangan klaim "terkalibrasi" tanpa kalibrasi.
+- Repair verifier menambah satu panggilan model pada item yang gagal, jadi biaya
+  B4 memang lebih tinggi dari B3 — laporkan sebagai bagian hasil.
+- Ambang `sufficiency_threshold` dan `claim_overlap_threshold` wajib dipilih di
+  dev, bukan test.
