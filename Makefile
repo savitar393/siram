@@ -16,7 +16,7 @@ COMPOSE_FILE ?= compose.yaml
 help:
 	@echo "Targets:"
 	@echo "  setup      uv sync --frozen"
-	@echo "  services   docker compose up -d qdrant ollama"
+	@echo "  services   docker compose -f $(COMPOSE_FILE) up -d qdrant ollama"
 	@echo "  ingest     PDF -> corpus_structured.jsonl + source_register.json"
 	@echo "  chunk      corpus -> chunks_<strategi>.jsonl + statistik per strategi"
 	@echo "  embed      chunks -> <strategi>_e5small.npz + manifest"
