@@ -4,6 +4,7 @@ from siram.retrieval.api import RPSRetrieverAPI
 from siram.retrieval.chunking import (
     CHUNKING_STRATEGIES,
     build_chunk_metadata,
+    compute_chunk_texts_sha256,
     estimate_chunks_store_mb,
     format_context_header,
     generate_chunks_for_corpus,
@@ -44,6 +45,7 @@ __all__ = [
     "RPSRetrieverAPI",
     "build_chunk_metadata",
     "build_qdrant_filter",
+    "compute_chunk_texts_sha256",
     "estimate_chunks_store_mb",
     "format_context_header",
     "generate_chunks_for_corpus",

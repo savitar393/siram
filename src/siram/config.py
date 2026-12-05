@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, Union
 
 DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
+# Revisi model yang dipakai saat artefak benchmark dibuat. Pin ini menjaga
+# embedding tetap sama meskipun upstream mengubah branch main.
+EMBEDDING_MODEL_REVISIONS: Dict[str, str] = {
+    "intfloat/multilingual-e5-small": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+}
 DEFAULT_RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 DEFAULT_QDRANT_URL = "http://localhost:6333"
 DEFAULT_COLLECTION_PREFIX = "siram"

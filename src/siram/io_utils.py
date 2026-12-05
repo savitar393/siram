@@ -57,6 +57,40 @@ def compute_file_sha256(path: PathLike, chunk_size: int = 65536) -> str:
     return h.hexdigest()
 
 
+def compute_text_sha256(text: str) -> str:
+    """Hitung digest SHA-256 dari teks UTF-8."""
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def compute_records_sha256(
+    records: Iterable[Dict[str, Any]],
+    fields: Iterable[str],
+    sort_key: str,
+) -> str:
+    """Hitung content hash yang stabil terhadap urutan record dan metadata lain.
+
+    Hanya field yang dipilih yang ikut di-hash, lalu record diurutkan berdasarkan
+    ``sort_key``. Gunanya memisahkan identitas isi (mis. ``doc_id`` + ``content_hash``
+    atau ``chunk_id`` + ``text``) dari hash file mentah yang ikut berubah ketika
+    path absolut/relatif atau metadata lain berubah.
+    """
+    selected = tuple(fields)
+    h = hashlib.sha256()
+    ordered = sorted(records, key=lambda record: str(record.get(sort_key, "")))
+    for record in ordered:
+        payload = {field: record.get(field) for field in selected}
+        h.update(
+            json.dumps(
+                payload,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        h.update(b"\n")
+    return h.hexdigest()
+
+
 def file_size_mb(path: PathLike) -> float:
     """Ukuran file dalam megabyte (MB)."""
     p = Path(path)

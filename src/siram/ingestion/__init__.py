@@ -3,6 +3,7 @@
 from siram.ingestion.corpus import (
     build_source_register,
     build_structured_corpus,
+    compute_corpus_content_sha256,
     compute_word_shingles,
     jaccard_similarity,
     load_corpus,
@@ -30,6 +31,7 @@ __all__ = [
     "PDF_BACKEND",
     "build_source_register",
     "build_structured_corpus",
+    "compute_corpus_content_sha256",
     "compute_word_shingles",
     "derive_effective_date",
     "extract_rps_metadata_and_sections",

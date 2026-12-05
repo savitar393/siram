@@ -17,7 +17,13 @@ from siram.ingestion.extractor import (
     extract_text_from_pdf,
     normalize_rps_text,
 )
-from siram.io_utils import compute_file_sha256, read_jsonl, write_json, write_jsonl
+from siram.io_utils import (
+    compute_file_sha256,
+    compute_records_sha256,
+    read_jsonl,
+    write_json,
+    write_jsonl,
+)
 
 
 def compute_word_shingles(text: str, k: int = 5) -> Set[str]:
@@ -170,6 +176,28 @@ def build_structured_corpus(
     return final_corpus, stats
 
 
+CORPUS_CONTENT_HASH_FIELDS: Tuple[str, ...] = (
+    "doc_id",
+    "content_hash",
+    "version",
+    "effective_date",
+    "kode_mk",
+    "nama_mk",
+    "prodi",
+    "jenjang",
+    "word_count",
+)
+
+
+def compute_corpus_content_sha256(corpus_docs: List[Dict[str, Any]]) -> str:
+    """Content hash korpus yang tidak bergantung pada path absolut/relatif."""
+    return compute_records_sha256(
+        corpus_docs,
+        fields=CORPUS_CONTENT_HASH_FIELDS,
+        sort_key="doc_id",
+    )
+
+
 def build_source_register(
     corpus_docs: List[Dict[str, Any]],
     corpus_path: Union[str, Path],
@@ -183,7 +211,8 @@ def build_source_register(
 ) -> Dict[str, Any]:
     """Bangun source register terverifikasi (hash korpus, asal sumber, versi, dan daftar dokumen)."""
     corpus_file = Path(corpus_path)
-    corpus_sha256 = compute_file_sha256(corpus_file) if corpus_file.exists() else ""
+    corpus_file_sha256 = compute_file_sha256(corpus_file) if corpus_file.exists() else ""
+    corpus_content_sha256 = compute_corpus_content_sha256(corpus_docs)
 
     faculty_counts = dict(sorted(Counter(d["kode_fakultas"] for d in corpus_docs).items()))
     prodi_set = {(d["kode_fakultas"], d["jenjang"], d["prodi"]) for d in corpus_docs}
@@ -215,7 +244,10 @@ def build_source_register(
         "license_note": license_note,
         "dataset_root": str(dataset_root),
         "corpus_file": corpus_file.name,
-        "corpus_sha256": corpus_sha256,
+        "corpus_sha256": corpus_file_sha256,
+        "corpus_file_sha256": corpus_file_sha256,
+        "corpus_content_sha256": corpus_content_sha256,
+        "hash_algorithm": "sha256",
         "sampling_config": {
             "use_sample": use_sample,
             "sample_size": sample_size if use_sample else None,
