@@ -7990,3 +7990,251 @@ pengelolaan",,Tidak terjawab: korpus RPS tidak memuat daftar peralatan laborator
 laboratorium
 biologi dalam
 pengelolaan",Tidak terjawab: korpus RPS tidak memuat daftar peralatan laboratorium yang wajib dibeli secara mandiri oleh mahasiswa baru Kedokteran.,"MK Manajemen Laboratorium Pend. Biologi menyentuh pengelolaan peralatan lab, bukan kebutuhan mahasiswa baru FK."
+ADJ_Q004_01,Q004,easy,Apa saja komponen penilaian dan buku referensi yang digunakan pada mata kuliah HUKUM PERUSAHAAN di FH?,fh_s1_ilmu_hukum_03313220222,2026-v2,2023-02-01,FH,Ilmu Hukum,03313220222,HUKUM PERUSAHAAN,penilaian_referensi,"Basis Penilaian
+:
+a. Aktvitas Partisipatif (Case Method) = 50%
+:
+b. Hasil Proyek (Team Based Project) = 0%
+:
+c. Tugas = 0%
+:
+d. Quis = 0%
+:
+e. UTS = 25%
+:
+f. UAS = 25%
+Daftar Referensi
+:
+Bahrul Ilmi Yakup, Dekonstruksi dan Deformulasi HUKUM BUMN di Indonesia, Genta Publishing, 2017,
+:
+Pradnya Paramita, Hukum perusahaan Indonesia, , 1995
+:
+Ghalia Indonesia, HUKUM PERUSAHAAN, , 2002
+:
+Mandar Maju, Kapita selekta hukum perusahaan, , 2000
+:
+Mulhadi, Hukum Perusahaan: Bentuk-bentuk Badan Usaha di Indonesia, Raja Grafindo, 2018,
+:
+Tri Budiyono, Hukum Perusahaan – Telaah Yuridis terhadap UU No. 40 Tahun 2007 tentang PT , Griya Media,
+2011,
+:
+Abdul Kadir Muhammad, Hukum Perseroan Indonesia , Citra Aditya Bakti, 2010,
+:
+Yudho Taruno Murwanto, Tanggung Jawab Pengelolaan BUMD , Intrans Publishing, 2017,
+:
+Pujiyono, Hukum Perusahaan, CV. INDOTAMA SOLO, 2014,
+:
+Akmal Hidayat, Hukum BUM Desa, Samudera Biru, 2018,
+:
+Muhamad Sadi Is, Hukum Perusahaan Di Indonesia, Prenada Media Group, 2016,","Komponen penilaian: Aktivitas Partisipatif/Case Method 50%, UTS 25%, dan UAS 25%. Referensi antara lain Bahrul Ilmi Yakup, Dekonstruksi dan Deformulasi Hukum BUMN di Indonesia (Genta Publishing, 2017); Pradnya Paramita, Hukum Perusahaan Indonesia (1995); Mulhadi, Hukum Perusahaan: Bentuk-bentuk Badan Usaha di Indonesia (Raja Grafindo, 2018); dan Tri Budiyono, Hukum Perusahaan.",pooling_gap_targeted_adjudication,answerable,answerable,,,,,,,Tidak masuk pool awal; adjudikasi terarah.,Tidak masuk pool awal; adjudikasi terarah.,answerable,2,"Basis Penilaian
+:
+a. Aktvitas Partisipatif (Case Method) = 50%
+:
+b. Hasil Proyek (Team Based Project) = 0%
+:
+c. Tugas = 0%
+:
+d. Quis = 0%
+:
+e. UTS = 25%
+:
+f. UAS = 25%
+Daftar Referensi
+:
+Bahrul Ilmi Yakup, Dekonstruksi dan Deformulasi HUKUM BUMN di Indonesia, Genta Publishing, 2017,
+:
+Pradnya Paramita, Hukum perusahaan Indonesia, , 1995
+:
+Ghalia Indonesia, HUKUM PERUSAHAAN, , 2002
+:
+Mandar Maju, Kapita selekta hukum perusahaan, , 2000
+:
+Mulhadi, Hukum Perusahaan: Bentuk-bentuk Badan Usaha di Indonesia, Raja Grafindo, 2018,
+:
+Tri Budiyono, Hukum Perusahaan – Telaah Yuridis terhadap UU No. 40 Tahun 2007 tentang PT , Griya Media,
+2011,
+:
+Abdul Kadir Muhammad, Hukum Perseroan Indonesia , Citra Aditya Bakti, 2010,
+:
+Yudho Taruno Murwanto, Tanggung Jawab Pengelolaan BUMD , Intrans Publishing, 2017,
+:
+Pujiyono, Hukum Perusahaan, CV. INDOTAMA SOLO, 2014,
+:
+Akmal Hidayat, Hukum BUM Desa, Samudera Biru, 2018,
+:
+Muhamad Sadi Is, Hukum Perusahaan Di Indonesia, Prenada Media Group, 2016,","Komponen penilaian: Aktivitas Partisipatif/Case Method 50%, UTS 25%, dan UAS 25%. Referensi antara lain Bahrul Ilmi Yakup, Dekonstruksi dan Deformulasi Hukum BUMN di Indonesia (Genta Publishing, 2017); Pradnya Paramita, Hukum Perusahaan Indonesia (1995); Mulhadi, Hukum Perusahaan: Bentuk-bentuk Badan Usaha di Indonesia (Raja Grafindo, 2018); dan Tri Budiyono, Hukum Perusahaan.",Dokumen target HUKUM PERUSAHAAN tidak masuk pool awal top_k=3 (peringkat filtered 4; seksi penilaian_referensi peringkat 53). Adjudikasi terarah: seksi ini memuat komponen penilaian dan daftar referensi yang persis menjawab Q004.
+ADJ_Q026_01,Q026,multi_hop,Bagaimana perbedaan fokus materi dan capaian pembelajaran antara mata kuliah MEKANIKA dan Asesmen Pembelajaran Fisika pada prodi S1 Pendidikan Fisika (FKIP)?,fkip_s1_pendidikan_fisika_02053242051,2025-v0,2025-02-01,FKIP,Pendidikan Fisika,02053242051,Asesmen Pembelajaran Fisika,cpl_cpmk,"Capaian Pembelajaran Lulusan (CPL) / Learning Outcome (LO) yang dibebankan pada Mata Kuliah
+Kode CPL/LO
+Unsur CPL/LO
+5
+:
+PLO-5 Mampu memahami konsep dasar kependidikan dan teori pembelajaran dalam merancang,
+melaksanakan, dan mengevaluasi pembelajaran fisika yang inovatif dengan memanfaatkan TIK (Teknologi
+Informasi dan Komunikasi), dan lingkungan sekitar.
+Capaian Pembelajaran
+Mata Kuliah (CPMK)
+:
+1. Mendeskripsikan hakikat asssesmen dan menerapkannya untuk merencanakan kegiatan assesmen dalam proses pembelajaran Fisika.
+2. Mampu menerapkan prinsip-prinsip penilaian afektif untuk merancang kegiatan dan menyusun instrumen pada pembelajaran Fisika Sekolah
+Menengah Atas.
+3. Mampu menerapkan prinsip-prinsip penilaian psikomotor aspek kinerja untuk merancang kegiatan dan menyusun instrumen pada pembelajaran
+Fisika Sekolah Menengah Atas.
+4. Mampu menerapkan prinsip-prinsip penilaian produk, proyek dan portofolio untuk merancang kegiatan dan menyusun instrumen pada
+pembelajaran Fisika Sekolah Menengah Atas.","RPS MEKANIKA (3 SKS, semester 3, wajib, 2023-v0) hanya memuat identitas mata kuliah tanpa CPL/CPMK, bahan kajian, maupun penilaian. Asesmen Pembelajaran Fisika (2 SKS, semester 4, 2025-v0) berfokus pada hakikat dan prinsip penilaian pembelajaran fisika: berbagai metode penilaian, standar penilaian hasil belajar, penyusunan instrumen penilaian (kognitif, psikomotor, afektif), serta penilaian formatif-diagnostik-sumatif; CPL PLO-5 (merancang-mengevaluasi pembelajaran fisika) dengan bobot penilaian Aktivitas Partisipatif 25%, Hasil Proyek 50%, dan Tugas 25%.",pooling_gap_targeted_adjudication,answerable,answerable,,,,,,,Tidak masuk pool awal; adjudikasi terarah.,Tidak masuk pool awal; adjudikasi terarah.,answerable,2,"Capaian Pembelajaran Lulusan (CPL) / Learning Outcome (LO) yang dibebankan pada Mata Kuliah
+Kode CPL/LO
+Unsur CPL/LO
+5
+:
+PLO-5 Mampu memahami konsep dasar kependidikan dan teori pembelajaran dalam merancang,
+melaksanakan, dan mengevaluasi pembelajaran fisika yang inovatif dengan memanfaatkan TIK (Teknologi
+Informasi dan Komunikasi), dan lingkungan sekitar.
+Capaian Pembelajaran
+Mata Kuliah (CPMK)
+:
+1. Mendeskripsikan hakikat asssesmen dan menerapkannya untuk merencanakan kegiatan assesmen dalam proses pembelajaran Fisika.
+2. Mampu menerapkan prinsip-prinsip penilaian afektif untuk merancang kegiatan dan menyusun instrumen pada pembelajaran Fisika Sekolah
+Menengah Atas.
+3. Mampu menerapkan prinsip-prinsip penilaian psikomotor aspek kinerja untuk merancang kegiatan dan menyusun instrumen pada pembelajaran
+Fisika Sekolah Menengah Atas.
+4. Mampu menerapkan prinsip-prinsip penilaian produk, proyek dan portofolio untuk merancang kegiatan dan menyusun instrumen pada
+pembelajaran Fisika Sekolah Menengah Atas.","RPS MEKANIKA (3 SKS, semester 3, wajib, 2023-v0) hanya memuat identitas mata kuliah tanpa CPL/CPMK, bahan kajian, maupun penilaian. Asesmen Pembelajaran Fisika (2 SKS, semester 4, 2025-v0) berfokus pada hakikat dan prinsip penilaian pembelajaran fisika: berbagai metode penilaian, standar penilaian hasil belajar, penyusunan instrumen penilaian (kognitif, psikomotor, afektif), serta penilaian formatif-diagnostik-sumatif; CPL PLO-5 (merancang-mengevaluasi pembelajaran fisika) dengan bobot penilaian Aktivitas Partisipatif 25%, Hasil Proyek 50%, dan Tugas 25%.",Dokumen target Asesmen Pembelajaran Fisika tidak masuk pool awal top_k=3 (peringkat filtered 4). Seksi cpl_cpmk memuat PLO-5 dan CPMK yang menjawab sisi capaian pembelajaran pada Q026.
+ADJ_Q026_02,Q026,multi_hop,Bagaimana perbedaan fokus materi dan capaian pembelajaran antara mata kuliah MEKANIKA dan Asesmen Pembelajaran Fisika pada prodi S1 Pendidikan Fisika (FKIP)?,fkip_s1_pendidikan_fisika_02053242051,2025-v0,2025-02-01,FKIP,Pendidikan Fisika,02053242051,Asesmen Pembelajaran Fisika,deskripsi_bahan_kajian,"Bahan kajian (Subject
+Matters)
+:
+Fungsi dan prinsip penilaian dalam pembelajaran fisika
+:
+Berbagai metode penilaian pembelajaran fisika
+:
+Standar penilaian hasil belajar
+:
+Aspek-aspek penilaian, penyusunan instrumen penilaian (kognitif, psikomotor, afektif)
+:
+Tujuan, karakteristik dan peranan penilaian formatif, diagnostik, sumatif dalam pembelajaran fisika
+Deskripsi Mata Kuliah
+:
+Mata kuliah ini membahas tentang hakikat assemen pembelajaran, penilaian berbasis kelas, penilaian
+psikomotor yang terdiri dari aspek kinerja, aspek penugasan & hasil karya, serta penilaian portofolio sebagai
+landasan untuk dapat diimplementasikan dalam menyusun perangkat assesmen pembelajaran Fisika SMA","RPS MEKANIKA (3 SKS, semester 3, wajib, 2023-v0) hanya memuat identitas mata kuliah tanpa CPL/CPMK, bahan kajian, maupun penilaian. Asesmen Pembelajaran Fisika (2 SKS, semester 4, 2025-v0) berfokus pada hakikat dan prinsip penilaian pembelajaran fisika: berbagai metode penilaian, standar penilaian hasil belajar, penyusunan instrumen penilaian (kognitif, psikomotor, afektif), serta penilaian formatif-diagnostik-sumatif; CPL PLO-5 (merancang-mengevaluasi pembelajaran fisika) dengan bobot penilaian Aktivitas Partisipatif 25%, Hasil Proyek 50%, dan Tugas 25%.",pooling_gap_targeted_adjudication,answerable,answerable,,,,,,,Tidak masuk pool awal; adjudikasi terarah.,Tidak masuk pool awal; adjudikasi terarah.,answerable,2,"Bahan kajian (Subject
+Matters)
+:
+Fungsi dan prinsip penilaian dalam pembelajaran fisika
+:
+Berbagai metode penilaian pembelajaran fisika
+:
+Standar penilaian hasil belajar
+:
+Aspek-aspek penilaian, penyusunan instrumen penilaian (kognitif, psikomotor, afektif)
+:
+Tujuan, karakteristik dan peranan penilaian formatif, diagnostik, sumatif dalam pembelajaran fisika
+Deskripsi Mata Kuliah
+:
+Mata kuliah ini membahas tentang hakikat assemen pembelajaran, penilaian berbasis kelas, penilaian
+psikomotor yang terdiri dari aspek kinerja, aspek penugasan & hasil karya, serta penilaian portofolio sebagai
+landasan untuk dapat diimplementasikan dalam menyusun perangkat assesmen pembelajaran Fisika SMA","RPS MEKANIKA (3 SKS, semester 3, wajib, 2023-v0) hanya memuat identitas mata kuliah tanpa CPL/CPMK, bahan kajian, maupun penilaian. Asesmen Pembelajaran Fisika (2 SKS, semester 4, 2025-v0) berfokus pada hakikat dan prinsip penilaian pembelajaran fisika: berbagai metode penilaian, standar penilaian hasil belajar, penyusunan instrumen penilaian (kognitif, psikomotor, afektif), serta penilaian formatif-diagnostik-sumatif; CPL PLO-5 (merancang-mengevaluasi pembelajaran fisika) dengan bobot penilaian Aktivitas Partisipatif 25%, Hasil Proyek 50%, dan Tugas 25%.",Seksi deskripsi_bahan_kajian pada dokumen Asesmen Pembelajaran Fisika memuat fokus materi/penilaian yang dibandingkan pada Q026; relevan penuh.
+ADJ_Q026_03,Q026,multi_hop,Bagaimana perbedaan fokus materi dan capaian pembelajaran antara mata kuliah MEKANIKA dan Asesmen Pembelajaran Fisika pada prodi S1 Pendidikan Fisika (FKIP)?,fkip_s1_pendidikan_fisika_02053143014,2023-v0,2023-08-01,FKIP,Pendidikan Fisika,02053143014,MEKANIKA,identitas,"RENCANA PEMBELAJARAN SEMESTER (RPS)
+PROGRAM STUDI PENDIDIKAN FISIKA
+FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN
+UNIVERSITAS SEBELAS MARET
+Identitas Mata Kuliah
+Identitas dan Validasi
+Nama
+Tanda Tangan
+Kode Mata Kuliah
+:
+02053143014
+Dosen Pengembang RPS
+:
+Dr. Dwi Teguh Rahardjo S.Si.,M.Si.
+Linda Dwi Astuti M.Pd.
+Nama Mata Kuliah
+:
+MEKANIKA
+Jenis Mata Kuliah
+(Wajib/pilihan)
+:
+Koord. Kelompok Mata Kuliah
+:
+Drs. Pujayanto M.Si
+Semester
+:
+3
+Ketua Program Studi
+:
+Dr. Sri Budiawanti, S.Si., M.Si.
+Bobot Mata Kuliah (SKS)
+:
+3
+a. Bobot tatap muka
+:
+3
+b. Bobot Praktikum
+:
+0
+c. Bobot praktek lapangan
+:
+0
+d. Bobot simulasi
+:
+0
+Mata Kuliah Prasyarat
+:
+Tanggal Dibuat
+:
+2023-08-16
+Perbaikan Ke-
+:
+0
+Tanggal Edit : 2023-08-16","RPS MEKANIKA (3 SKS, semester 3, wajib, 2023-v0) hanya memuat identitas mata kuliah tanpa CPL/CPMK, bahan kajian, maupun penilaian. Asesmen Pembelajaran Fisika (2 SKS, semester 4, 2025-v0) berfokus pada hakikat dan prinsip penilaian pembelajaran fisika: berbagai metode penilaian, standar penilaian hasil belajar, penyusunan instrumen penilaian (kognitif, psikomotor, afektif), serta penilaian formatif-diagnostik-sumatif; CPL PLO-5 (merancang-mengevaluasi pembelajaran fisika) dengan bobot penilaian Aktivitas Partisipatif 25%, Hasil Proyek 50%, dan Tugas 25%.",pooling_gap_targeted_adjudication,answerable,answerable,,,,,,,Tidak masuk pool awal; adjudikasi terarah.,Tidak masuk pool awal; adjudikasi terarah.,answerable,1,"RENCANA PEMBELAJARAN SEMESTER (RPS)
+PROGRAM STUDI PENDIDIKAN FISIKA
+FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN
+UNIVERSITAS SEBELAS MARET
+Identitas Mata Kuliah
+Identitas dan Validasi
+Nama
+Tanda Tangan
+Kode Mata Kuliah
+:
+02053143014
+Dosen Pengembang RPS
+:
+Dr. Dwi Teguh Rahardjo S.Si.,M.Si.
+Linda Dwi Astuti M.Pd.
+Nama Mata Kuliah
+:
+MEKANIKA
+Jenis Mata Kuliah
+(Wajib/pilihan)
+:
+Koord. Kelompok Mata Kuliah
+:
+Drs. Pujayanto M.Si
+Semester
+:
+3
+Ketua Program Studi
+:
+Dr. Sri Budiawanti, S.Si., M.Si.
+Bobot Mata Kuliah (SKS)
+:
+3
+a. Bobot tatap muka
+:
+3
+b. Bobot Praktikum
+:
+0
+c. Bobot praktek lapangan
+:
+0
+d. Bobot simulasi
+:
+0
+Mata Kuliah Prasyarat
+:
+Tanggal Dibuat
+:
+2023-08-16
+Perbaikan Ke-
+:
+0
+Tanggal Edit : 2023-08-16","RPS MEKANIKA (3 SKS, semester 3, wajib, 2023-v0) hanya memuat identitas mata kuliah tanpa CPL/CPMK, bahan kajian, maupun penilaian. Asesmen Pembelajaran Fisika (2 SKS, semester 4, 2025-v0) berfokus pada hakikat dan prinsip penilaian pembelajaran fisika: berbagai metode penilaian, standar penilaian hasil belajar, penyusunan instrumen penilaian (kognitif, psikomotor, afektif), serta penilaian formatif-diagnostik-sumatif; CPL PLO-5 (merancang-mengevaluasi pembelajaran fisika) dengan bobot penilaian Aktivitas Partisipatif 25%, Hasil Proyek 50%, dan Tugas 25%.","Dokumen MEKANIKA hanya memiliki seksi identitas (117 kata) dan tidak memuat CPL/CPMK, bahan kajian, atau penilaian. Relevansi 1 sebagai bukti parsial bahwa fokus materi/CPL tidak tercatat pada RPS yang tersedia."

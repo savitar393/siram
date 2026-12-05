@@ -1,16 +1,16 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-11-30T14:05:12.318064",
+  "generated_at": "2026-12-05T12:14:52.881606",
   "annotation_rule_version": "1.0",
-  "corpus_sha256": "7ff5ee3d752d7ba1ef3655de4f0bd7ea648771747c1893526e71deb0af445198",
+  "corpus_sha256": "a5ae7b7e5cfd67f7ae65baf95a094ca0915f80243639aa31843e2fdfdb19df82",
   "random_seed": 42,
   "total_queries": 100,
-  "total_qrels": 300,
-  "adjudicated_conflicts": 57,
+  "total_qrels": 304,
+  "adjudicated_conflicts": 61,
   "files": {
     "train": {
       "file": "benchmark_train.jsonl",
-      "sha256": "ed07575bf71ca9543b31f7e77a1ab80418957bc673cede21252153604dd84586",
+      "sha256": "2c6eac80b699b31bb68ff267c05103b3af79085d47c5db1e4c4b135aebe0865d",
       "count": 16,
       "slice_distribution": {
         "easy": 4,
@@ -25,7 +25,7 @@
     },
     "dev": {
       "file": "benchmark_dev.jsonl",
-      "sha256": "4534b9f3de3e11e4f2f52c398e83f78c974356e14d4a8e2921e11236ec937db5",
+      "sha256": "346f5ed74643387ccb1ca66b7951831417f679e7980d715c16b474e696796241",
       "count": 16,
       "slice_distribution": {
         "easy": 4,
@@ -40,7 +40,7 @@
     },
     "test": {
       "file": "benchmark_test.jsonl",
-      "sha256": "4d790473dc854e54d53571610a48c79911eb912669f6c7f8b3c28d24bd91b286",
+      "sha256": "63c7591747251a1912af46f6a167c82af2a1940d3d0e13cbec38af17e640fe26",
       "count": 68,
       "slice_distribution": {
         "easy": 17,
@@ -55,7 +55,7 @@
     },
     "all": {
       "file": "benchmark_all.jsonl",
-      "sha256": "3f514e83b571c9b6aa2f5d2a0c0197dd91c16e4a0982e9f7bc4bb60b5beefe11",
+      "sha256": "e3383b8b50058c1de444423e87938cec210073e98411c7caa0df4fe05026bd1b",
       "count": 100,
       "slice_distribution": {
         "easy": 25,
@@ -70,13 +70,13 @@
     },
     "qrels": {
       "file": "qrels.jsonl",
-      "sha256": "66c5613a86e68c5122fede469e3e2345efdb1058d8b77fff133f895eaf6589fa",
-      "count": 300
+      "sha256": "af48e4a9af35ce4300ae419d82e7ff52aa97439b5909bfc4efe42d53e587a78c",
+      "count": 304
     },
     "adjudication_log": {
       "file": "adjudication_resolution_log.jsonl",
-      "sha256": "eea20ded8d4ed1cc7d8cd565f633958a6dbf4b2aac992213440aef353901f5d4",
-      "count": 57
+      "sha256": "71d7b068d8195c11f0795a5ea7a9c95da27720af3dfe8c8f834e6c3c4aaeb1ac",
+      "count": 61
     }
   },
   "dedup_audit": {

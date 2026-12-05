@@ -53,6 +53,7 @@ from siram.generation.schema import (
     repair_instruction,
 )
 from siram.io_utils import compute_file_sha256, read_jsonl, write_json, write_jsonl
+from siram.reproducibility import build_run_manifest
 
 RESULT_SCHEMA_VERSION = "1.0"
 
@@ -70,6 +71,7 @@ class RunSummary:
     n_invalid: int
     n_abstain: int
     mean_latency_s: float
+    run_manifest_path: Optional[Path] = None
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -79,6 +81,7 @@ class RunSummary:
             "seed": self.seed,
             "items_path": str(self.items_path),
             "manifest_path": str(self.manifest_path),
+            "run_manifest_path": str(self.run_manifest_path) if self.run_manifest_path else "",
             "n_items": self.n_items,
             "n_valid": self.n_valid,
             "n_invalid": self.n_invalid,
@@ -587,6 +590,30 @@ def run_generation(
         }
         write_json(manifest, manifest_path)
 
+        run_manifest_path = run_dir / "run_manifest.json"
+        run_manifest = build_run_manifest(
+            run_id=f"{config_name}_{split}_run{run_index}",
+            config_name=config_name,
+            split=split,
+            run_index=run_index,
+            seed=seed,
+            model=run_cfg.model,
+            model_digest=model_digest,
+            prompt=prompt_meta,
+            sampling=run_cfg.sampling.as_dict(),
+            retrieval=run_cfg.retrieval.as_dict() if use_retrieval else None,
+            benchmark_file=benchmark_file,
+            benchmark_sha256=benchmark_sha,
+            qrels_path=cfg.benchmark_dir / "qrels.jsonl",
+            split_manifest_path=cfg.benchmark_dir / "split_manifest.json",
+            result_manifest_path=manifest_path,
+            extra={
+                "adaptive": run_cfg.adaptive.as_dict() if config_name == "b4" else None,
+                "fewshot_seed": fewshot_seed,
+            },
+        )
+        write_json(run_manifest, run_manifest_path)
+
         summary = RunSummary(
             config=config_name,
             split=split,
@@ -599,6 +626,7 @@ def run_generation(
             n_invalid=len(rows) - n_valid,
             n_abstain=n_abstain,
             mean_latency_s=float(sum(latencies) / len(latencies)) if latencies else 0.0,
+            run_manifest_path=run_manifest_path,
         )
         summaries.append(summary)
         if on_run_complete is not None:

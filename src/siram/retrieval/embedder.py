@@ -16,7 +16,12 @@ from typing import Any, Dict, Optional, Sequence, Union
 
 import numpy as np
 
-from siram.config import DEFAULT_EMBEDDING_MODEL, EMBEDDING_MODEL_PROFILES, embedding_slug
+from siram.config import (
+    DEFAULT_EMBEDDING_MODEL,
+    EMBEDDING_MODEL_PROFILES,
+    EMBEDDING_MODEL_REVISIONS,
+    embedding_slug,
+)
 
 MIN_ACCEPTABLE_MAX_SEQ_LENGTH = 256
 
@@ -35,6 +40,7 @@ class EmbeddingSpec:
     query_prefix: str
     passage_prefix: str
     normalize: bool = True
+    model_revision: str = ""
 
     @property
     def slug(self) -> str:
@@ -48,6 +54,7 @@ class EmbeddingSpec:
             "query_prefix": self.query_prefix,
             "passage_prefix": self.passage_prefix,
             "normalize": self.normalize,
+            "model_revision": self.model_revision,
             "slug": self.slug,
         }
 
@@ -63,6 +70,7 @@ class Embedder:
         show_progress: bool = True,
         allow_legacy_model: bool = False,
         trust_remote_code: bool = False,
+        model_revision: Optional[str] = None,
     ) -> None:
         try:
             from sentence_transformers import SentenceTransformer
@@ -81,7 +89,17 @@ class Embedder:
 
         self.batch_size = int(batch_size)
         self.show_progress = bool(show_progress)
-        self._model = SentenceTransformer(model_name, device=device, trust_remote_code=trust_remote_code)
+        revision = (
+            model_revision
+            if model_revision is not None
+            else EMBEDDING_MODEL_REVISIONS.get(model_name, "")
+        )
+        self._model = SentenceTransformer(
+            model_name,
+            device=device,
+            trust_remote_code=trust_remote_code,
+            revision=revision or None,
+        )
 
         resolved_dim = int(self._model.get_sentence_embedding_dimension() or profile.get("dim") or 0)
         if resolved_dim <= 0:
@@ -107,6 +125,7 @@ class Embedder:
             query_prefix=str(profile.get("query_prefix", "")),
             passage_prefix=str(profile.get("passage_prefix", "")),
             normalize=True,
+            model_revision=str(revision or ""),
         )
 
     # ------------------------------------------------------------------ encode

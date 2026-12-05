@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from siram.config import DEFAULT_CHUNKING_STRATEGIES
-from siram.io_utils import read_jsonl, write_jsonl
+from siram.io_utils import compute_records_sha256, read_jsonl, write_jsonl
 
 CHUNKING_STRATEGIES: List[str] = list(DEFAULT_CHUNKING_STRATEGIES)
 
@@ -265,6 +265,15 @@ def generate_chunks_for_corpus(
     return all_chunks
 
 
+def compute_chunk_texts_sha256(chunks: List[Dict[str, Any]]) -> str:
+    """Content hash chunk yang tidak bergantung pada urutan atau metadata path."""
+    return compute_records_sha256(
+        chunks,
+        fields=("chunk_id", "text"),
+        sort_key="chunk_id",
+    )
+
+
 def estimate_chunks_store_mb(chunks: List[Dict[str, Any]]) -> float:
     """Estimasi ukuran penyimpanan JSONL chunk dalam MB."""
     if not chunks:
@@ -305,6 +314,7 @@ def summarize_chunk_stats(
                 "min_words": int(np.min(lengths)),
                 "max_words": int(np.max(lengths)),
                 "chunk_store_mb": chunk_store_mb,
+                "chunk_texts_sha256": compute_chunk_texts_sha256(ch_list),
                 "est_vector_mb": est_vector_mb,
             }
         )

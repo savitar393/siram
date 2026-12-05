@@ -192,6 +192,13 @@ def scan_dataset_directory(dataset_dir: Path, verbose: bool = True) -> pd.DataFr
         jenjang, prodi_name = parse_prodi_folder(prodi_folder, kode_fak)
         m_info = manifest_lookup.get(doc_path.name, {})
 
+        # Simpan path relatif terhadap dataset root agar hash corpus/chunk stabil
+        # lintas mesin. Path absolut tetap tersedia di resolved_pdf_path untuk I/O.
+        try:
+            local_pdf_path = doc_path.relative_to(dataset_path).as_posix()
+        except ValueError:
+            local_pdf_path = doc_path.as_posix()
+
         records.append(
             {
                 "kode_fakultas": kode_fak,
@@ -208,7 +215,7 @@ def scan_dataset_directory(dataset_dir: Path, verbose: bool = True) -> pd.DataFr
                 "s3_key": str(m_info.get("s3_key") or ""),
                 "url_detail_mk": str(m_info.get("url_detail_mk") or ""),
                 "file_name": doc_path.name,
-                "local_pdf_path": str(doc_path.as_posix()),
+                "local_pdf_path": local_pdf_path,
                 "resolved_pdf_path": str(doc_path.resolve()),
                 "file_size_kb": round(stat.st_size / 1024.0, 1),
                 "file_mtime": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d"),

@@ -50,6 +50,7 @@ from siram.ingestion.scanner import scan_dataset_directory, select_stratified_sa
 from siram.io_utils import compute_file_sha256, directory_size_mb, file_size_mb, read_json, write_json
 from siram.retrieval.api import RPSRetrieverAPI
 from siram.retrieval.chunking import (
+    compute_chunk_texts_sha256,
     generate_chunks_for_corpus,
     load_chunks,
     save_chunks,
@@ -110,6 +111,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         {
             "dataset_root": str(cfg.dataset_dir),
             "corpus_sha256": source_register["corpus_sha256"],
+            "corpus_file_sha256": source_register["corpus_file_sha256"],
+            "corpus_content_sha256": source_register["corpus_content_sha256"],
             "use_sample": cfg.use_sample,
             "sample_size": cfg.sample_size if cfg.use_sample else None,
             "random_seed": cfg.random_seed,
@@ -123,7 +126,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         print(f"  - {key:<30}: {val}")
     print(f"Corpus tersimpan di       : {cfg.corpus_path}")
     print(f"Source register tersimpan : {cfg.source_register_path}")
-    print(f"Corpus SHA-256            : {source_register['corpus_sha256']}")
+    print(f"Corpus file SHA-256       : {source_register['corpus_file_sha256']}")
+    print(f"Corpus content SHA-256    : {source_register['corpus_content_sha256']}")
     return 0
 
 
@@ -152,9 +156,38 @@ def cmd_chunk(args: argparse.Namespace) -> int:
         num_docs=len(corpus_docs),
         strategies=cfg.chunking_strategies,
     )
-    write_json(stats_rows, cfg.processed_dir / "chunk_stats.json")
+    for row in stats_rows:
+        strategy = str(row["strategy"])
+        chunk_path = cfg.chunks_path(strategy)
+        row["chunk_file"] = str(chunk_path)
+        row["chunk_file_sha256"] = compute_file_sha256(chunk_path)
+        row["chunk_file_mb"] = file_size_mb(chunk_path)
+        row["chunk_texts_sha256"] = compute_chunk_texts_sha256(chunks_by_strategy[strategy])
+
+    # Statistik per strategi: run parsial tidak menghapus statistik strategi lain.
+    stats_dir = cfg.processed_dir / "chunk_stats"
+    stats_dir.mkdir(parents=True, exist_ok=True)
+    for row in stats_rows:
+        write_json(row, stats_dir / f"{row['strategy']}.json")
+
+    global_stats_path = cfg.processed_dir / "chunk_stats.json"
+    existing_stats = read_json(global_stats_path) if global_stats_path.exists() else []
+    by_strategy: Dict[str, Dict[str, Any]] = {}
+    if isinstance(existing_stats, list):
+        by_strategy.update(
+            {
+                str(row["strategy"]): row
+                for row in existing_stats
+                if isinstance(row, dict) and row.get("strategy")
+            }
+        )
+    by_strategy.update({str(row["strategy"]): row for row in stats_rows})
+    merged_stats = [by_strategy[name] for name in sorted(by_strategy)]
+    write_json(merged_stats, global_stats_path)
+
     print("\n=== Statistik Strategi Chunking (Eksperimen A1) ===")
     print(df_stats.to_string(index=False))
+    print(f"Statistik per strategi: {stats_dir}")
     return 0
 
 
@@ -197,6 +230,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
             batch_size=cfg.batch_size,
             show_progress=not args.no_progress,
             allow_legacy_model=args.allow_legacy_model,
+            model_revision=args.model_revision,
         )
     except EmbedderError as exc:
         print(f"[ERROR] {exc}")
@@ -213,6 +247,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
     assert_normalized(vectors)
 
     chunk_ids = [str(chunk["chunk_id"]) for chunk in chunks]
+    chunk_texts_sha256 = compute_chunk_texts_sha256(chunks)
     path = save_embeddings(
         out_path,
         vectors=vectors,
@@ -222,6 +257,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
             "strategy": args.strategy,
             "chunk_file": chunks_path.name,
             "chunk_file_sha256": compute_file_sha256(chunks_path),
+            "chunk_texts_sha256": chunk_texts_sha256,
             "texts_fingerprint": embedder.texts_fingerprint(texts),
             "created_at": datetime.now().isoformat(),
             "elapsed_s": round(elapsed, 2),
@@ -236,8 +272,11 @@ def cmd_embed(args: argparse.Namespace) -> int:
         "embedding": embedder.spec.as_dict(),
         "npz_path": str(path),
         "npz_mb": round(path.stat().st_size / (1024.0 * 1024.0), 2),
+        "npz_sha256": compute_file_sha256(path),
         "chunk_file": str(chunks_path),
         "chunk_file_sha256": compute_file_sha256(chunks_path),
+        "chunk_texts_sha256": chunk_texts_sha256,
+        "texts_fingerprint": embedder.texts_fingerprint(texts),
         "elapsed_s": round(elapsed, 2),
         "chunks_per_second": round(len(chunks) / elapsed, 2) if elapsed > 0 else None,
     }
@@ -288,6 +327,8 @@ def cmd_index(args: argparse.Namespace) -> int:
     chunks = load_chunks(chunks_path)
     if args.limit is not None and args.limit >= 0:
         chunks = chunks[: args.limit]
+        chunk_ids = chunk_ids[: args.limit]
+        vectors = vectors[: args.limit]
     if len(chunks) != len(chunk_ids):
         print(
             f"[ERROR] Jumlah chunk ({len(chunks):,}) tidak sama dengan jumlah vektor ({len(chunk_ids):,}). "
@@ -350,20 +391,31 @@ def cmd_index(args: argparse.Namespace) -> int:
     manifest_path = Path(args.manifest) if args.manifest else cfg.qdrant_manifest_path
     previous_manifest = read_json(manifest_path) if manifest_path.exists() else {}
     collections_manifest = dict(previous_manifest.get("collections", {}))
-    collections_manifest[args.strategy] = collection_manifest_entry(
+    entry = collection_manifest_entry(
         spec,
         count=count,
         chunk_file_sha256=compute_file_sha256(chunks_path),
         chunk_file_mb=file_size_mb(chunks_path),
         embedding_spec=spec_meta,
     )
-    collections_manifest[args.strategy]["payload_indexes"] = created_indexes
-    collections_manifest[args.strategy]["written_this_run"] = written
+    entry["chunk_texts_sha256"] = compute_chunk_texts_sha256(chunks)
+    entry["embedding_file"] = str(embeddings_path)
+    entry["embedding_file_sha256"] = compute_file_sha256(embeddings_path)
+    entry["payload_indexes"] = created_indexes
+    entry["written_this_run"] = written
+    collections_manifest[args.strategy] = entry
 
-    corpus_sha = compute_file_sha256(cfg.corpus_path) if cfg.corpus_path.exists() else ""
+    source_register = read_json(cfg.source_register_path) if cfg.source_register_path.exists() else {}
+    corpus_file_sha = (
+        source_register.get("corpus_file_sha256")
+        or (compute_file_sha256(cfg.corpus_path) if cfg.corpus_path.exists() else "")
+    )
+    corpus_content_sha = str(source_register.get("corpus_content_sha256", ""))
     index_manifest = {
         "generated_at": datetime.now().isoformat(),
-        "corpus_sha256": corpus_sha,
+        "corpus_sha256": corpus_file_sha,
+        "corpus_file_sha256": corpus_file_sha,
+        "corpus_content_sha256": corpus_content_sha,
         "qdrant_url": args.qdrant_url,
         "embedding_model": args.embedding_model,
         "embedding": spec_meta,
@@ -371,8 +423,25 @@ def cmd_index(args: argparse.Namespace) -> int:
     }
     write_json(index_manifest, manifest_path)
 
+    # Manifest per strategi: tetap ada walau manifest global ditimpa run lain.
+    strategy_manifest_dir = manifest_path.parent / "index_manifest"
+    strategy_manifest_dir.mkdir(parents=True, exist_ok=True)
+    strategy_manifest = {
+        "schema_version": "1.0",
+        "generated_at": datetime.now().isoformat(),
+        "strategy": args.strategy,
+        "corpus_file_sha256": corpus_file_sha,
+        "corpus_content_sha256": corpus_content_sha,
+        "qdrant_url": args.qdrant_url,
+        "embedding_model": args.embedding_model,
+        "embedding": spec_meta,
+        "collections": {args.strategy: entry},
+    }
+    write_json(strategy_manifest, strategy_manifest_dir / f"{args.strategy}.json")
+
     print(f"  -> '{collection_name}' berisi {count:,} poin (payload index: {', '.join(created_indexes) or '-'}).")
     print(f"Manifest Qdrant: {manifest_path}")
+    print(f"Manifest strategi: {strategy_manifest_dir / f'{args.strategy}.json'}")
     if count != len(chunks):
         print(f"[WARN] Jumlah poin ({count:,}) != jumlah chunk ({len(chunks):,}); cek log upsert.")
         return 1
@@ -650,6 +719,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
         print(f"    items   : {summary.items_path}")
         print(f"    manifest: {summary.manifest_path}")
+        if summary.run_manifest_path:
+            print(f"    run     : {summary.run_manifest_path}")
     return 0
 
 
@@ -1010,6 +1081,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_embed.add_argument("--output", type=str, default=None)
     p_embed.add_argument("--force", action="store_true", help="Hitung ulang walau .npz sudah ada")
     p_embed.add_argument("--allow-legacy-model", action="store_true", help="Izinkan model <256 token (tidak disarankan)")
+    p_embed.add_argument("--model-revision", type=str, default=None, help="Pin revisi Hugging Face (default dari profil model)")
     p_embed.add_argument("--no-progress", action="store_true")
     p_embed.set_defaults(func=cmd_embed)
 
