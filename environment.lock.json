@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-05T12:44:06.825934",
+  "git": {
+    "root": "/media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram",
+    "commit": "25a904410033af3c489cfd5031cce3eb1d2bcfe4",
+    "dirty": false
+  },
+  "environment": {
+    "python": "3.12.3",
+    "python_implementation": "CPython",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "packages": {
+      "siram": "0.1.0",
+      "sentence-transformers": "6.3.0",
+      "transformers": "5.24.1",
+      "huggingface-hub": "2.5.0",
+      "torch": "2.15.0",
+      "qdrant-client": "1.20.0",
+      "pymupdf": "2.2",
+      "numpy": "2.5.5",
+      "pandas": "3.1.1",
+      "rank-bm25": "0.2.2"
+    },
+    "torch_runtime": {
+      "version": "2.15.0+cu132",
+      "cuda_available": true,
+      "cuda_version": "13.2",
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    }
+  },
+  "models": {
+    "embedding": {
+      "name": "intfloat/multilingual-e5-small",
+      "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+    },
+    "reranker": {
+      "name": "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    },
+    "generation": {
+      "name": "qwen3:1.7B"
+    }
+  },
+  "docker_images": [
+    "docker.io/qdrant/qdrant:v1.20.2-gpu-nvidia",
+    "docker.io/ollama/ollama:0.40.19"
+  ],
+  "files": {
+    "pyproject.toml": {
+      "path": "/media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/pyproject.toml",
+      "sha256": "957f6014e4dd539ba27b0e08fcf9bcf7c88526c70f53c23c48c2d6c7ecad2c89"
+    },
+    "uv.lock": {
+      "path": "/media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/uv.lock",
+      "sha256": "a492e127e7b974eb8d28682536f7a8e3372e39ec81756b95e5fffce983819f7e"
+    },
+    "compose.yaml": {
+      "path": "/media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/compose.yaml",
+      "sha256": "dd354a8224b67669b7eb6d1c42cd4a88efe9831d752119888ea1499a85c9e8bf"
+    }
+  },
+  "notes": "File ini hanya merekam versi. Gunakan `uv sync --frozen`, dan jangan mengubah model/revisi setelah benchmark dikunci."
+}
