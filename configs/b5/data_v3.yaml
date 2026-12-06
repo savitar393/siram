@@ -1,0 +1,34 @@
+# Data B5 v2 — perbaikan temporal & output repetitif.
+# Output terpisah agar data/b5 baseline tidak tersentuh.
+
+benchmark_dir: data/benchmark
+processed_dir: data/processed
+output_dir: data/b5_v3
+
+retrieval:
+  mode: hybrid_rerank
+  strategy: fixed_large
+  qdrant_url: http://localhost:6333
+  top_k: 5
+  candidate_k: 30
+  max_chars_per_passage: 1200
+  dedup_by_doc: false
+  use_query_filters: true
+  rrf_k: 60
+  planner: deterministic
+  max_subqueries: 2
+  sufficiency_threshold: 0.5
+  max_retrieval_retries: 2
+  use_verifier: true
+
+synthetic:
+  seed: 42
+  max_docs: 320
+  max_chars_per_passage: 1200
+  max_answer_words: 90
+  exclude_kinds:
+    - penilaian_referensi
+  easy: 60
+  multi_hop: 50
+  temporal_conflict: 80
+  unanswerable: 30

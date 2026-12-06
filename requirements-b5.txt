@@ -1,0 +1,8 @@
+# Dependensi opsional B5. Torch sudah ada di .venv utama.
+# Instal dengan: bash scripts/b5/00_setup.sh
+transformers>=5.0,<6
+peft>=0.15
+bitsandbytes>=0.45
+accelerate>=1.2
+safetensors>=0.4
+PyYAML>=6

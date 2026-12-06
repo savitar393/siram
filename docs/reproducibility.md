@@ -144,6 +144,11 @@ make generate CONFIG=b0 SPLIT=test RUNS=3
 make generate CONFIG=b1 SPLIT=test RUNS=3
 ```
 
+B5 (LoRA/QLoRA) bersifat opsional dan tidak termasuk `make reproduce` default.
+Data, training, dan server adapter dijelaskan di
+[`docs/b5.md`](b5.md); manifest training mencatat hash data, revisi snapshot HF,
+hyperparameter, peak VRAM, dan hash adapter.
+
 ## 8. Ekspektasi artefak
 
 | Artefak | Nilai referensi |

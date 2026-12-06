@@ -651,7 +651,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(f"[ERROR] {exc}")
         return 1
     retrieval_mode = args.retrieval_mode or (
-        "hybrid_rerank" if config_name in ("b3", "b4") else "dense"
+        "hybrid_rerank" if config_name in ("b3", "b4", "b5") else "dense"
     )
 
     config = GenerationConfig(
@@ -691,6 +691,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
             planner=args.planner,
             sufficiency_threshold=args.adaptive_sufficiency_threshold,
             max_retrieval_retries=args.adaptive_max_retries,
+            claim_overlap_threshold=args.claim_overlap_threshold,
+            max_verify_repairs=args.adaptive_max_verify_repairs,
+            force_abstain_on_fail=not args.no_force_abstain,
             use_verifier=not args.no_verifier,
         ),
     )
@@ -1110,8 +1113,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_eret.add_argument("--output", type=str, default=None)
     p_eret.set_defaults(func=cmd_eval_retrieval)
 
-    p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0/B1 pada split benchmark terkunci")
-    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, atau b3")
+    p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0-B5 pada split benchmark terkunci")
+    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, b3, b4, atau b5")
     p_gen.add_argument("--split", type=str, default="test", choices=["train", "dev", "test", "all"])
     p_gen.add_argument("--runs", type=int, default=3)
     p_gen.add_argument("--limit", type=int, default=None)
@@ -1164,6 +1167,23 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=0.5,
         help="Ambang skor kecukupan bukti B4 (kalibrasi di dev)",
+    )
+    p_gen.add_argument(
+        "--claim-overlap-threshold",
+        type=float,
+        default=0.5,
+        help="Ambang overlap klaim-vs-kutipan untuk verifier B4/B5 (kalibrasi di dev)",
+    )
+    p_gen.add_argument(
+        "--adaptive-max-verify-repairs",
+        type=int,
+        default=1,
+        help="Batas repair verifier B4/B5 setelah verifikasi gagal",
+    )
+    p_gen.add_argument(
+        "--no-force-abstain",
+        action="store_true",
+        help="Jangan paksa abstain bila verifier gagal (untuk kalibrasi A3)",
     )
     p_gen.add_argument(
         "--no-verifier",

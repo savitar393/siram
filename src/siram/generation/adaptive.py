@@ -190,17 +190,25 @@ def verify_claims(
         return VerificationResult(0, 0, [], False, 0)
 
     claims = [str(c).strip() for c in (parsed.get("claims") or []) if str(c).strip()]
-    by_key = {(p.doc_id, p.section): p for p in passages}
+    by_key: Dict[tuple, List[RetrievedPassage]] = {}
+    for passage in passages:
+        by_key.setdefault((passage.doc_id, passage.section), []).append(passage)
     verified_passages: List[RetrievedPassage] = []
     n_verified_citations = 0
     for citation in parsed.get("citations") or []:
         if not isinstance(citation, dict):
             continue
-        passage = by_key.get((str(citation.get("doc_id", "")), str(citation.get("section", ""))))
         quote = str(citation.get("quote") or "")
-        if passage is not None and quote and _quote_supported(quote, passage.text):
+        if not quote:
+            continue
+        candidates = by_key.get((str(citation.get("doc_id", "")), str(citation.get("section", ""))), [])
+        matched = next(
+            (candidate for candidate in candidates if _quote_supported(quote, candidate.text)),
+            None,
+        )
+        if matched is not None:
             n_verified_citations += 1
-            verified_passages.append(passage)
+            verified_passages.append(matched)
 
     unsupported: List[str] = []
     n_verified = 0
@@ -225,10 +233,14 @@ def verify_claims(
 def build_verifier_instruction(unsupported_claims: Sequence[str]) -> str:
     detail = "; ".join(str(c) for c in list(unsupported_claims)[:5]) or "klaim tanpa sitasi terverifikasi"
     return (
-        "Verifikasi menemukan klaim tanpa dukungan kutipan verbatim: "
-        f"{detail}. Kirim ulang HANYA satu objek JSON. Buang klaim yang tidak didukung passage, "
-        "pastikan setiap klaim memiliki citations[].quote yang VERBATIM dari passage, atau abstain "
-        '(answer="" dan abstain_reason terisi) bila tidak ada bukti.'
+        "Verifikasi menemukan klaim yang belum memiliki kutipan verbatim: "
+        f"{detail}. Kirim ulang HANYA satu objek JSON. "
+        "Pertahankan `answer` dan klaim yang memang didukung passage; jangan mengosongkan "
+        "`answer` bila ada passage relevan. Untuk setiap klaim, tambahkan atau perbaiki "
+        "`citations[].quote` agar berupa potongan VERBATIM dari passage yang dikutip, dan "
+        "isi `citations[].doc_id` dengan penanda passage (S1, S2, ...). "
+        "Abstain (answer=\"\" dan abstain_reason terisi) hanya bila benar-benar tidak ada "
+        "passage yang mendukung jawaban."
     )
 
 
