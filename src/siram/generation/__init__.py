@@ -23,6 +23,7 @@ from siram.generation.config import (
     requires_retrieval,
     resolve_config_name,
     split_path,
+    uses_adaptive,
 )
 from siram.generation.fewshot import (
     FewShotLeakageError,
@@ -113,6 +114,7 @@ __all__ = [
     "run_generation",
     "select_examples",
     "split_path",
+    "uses_adaptive",
     "summarize_adaptive",
     "summarize_latency",
     "verify_claims",

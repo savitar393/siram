@@ -11,7 +11,7 @@ CONFIG ?= b0
 RUNS ?= 3
 COMPOSE_FILE ?= compose.yaml
 
-.PHONY: help setup services ingest chunk embed index generate eval verify lock-env reproduce
+.PHONY: help setup services ingest chunk embed index generate eval verify lock-env reproduce b5-setup b5-data b5-data-strict b5-synth b5-audit b5-audit-strict b5-train b5-train-strict b5-smoke b5-serve
 
 help:
 	@echo "Targets:"
@@ -26,6 +26,15 @@ help:
 	@echo "  verify     cek jumlah/hash artefak"
 	@echo "  lock-env   tulis environment.lock.json"
 	@echo "  reproduce  ingest -> chunk -> embed -> index -> eval -> verify"
+	@echo "  b5-setup   instal dependensi PEFT/QLoRA + cek GPU"
+	@echo "  b5-data    bentuk train_core/dev_core dari split train/dev"
+	@echo "  b5-data-strict  bentuk train_core_strict (tanpa dokumen dev/test)"
+	@echo "  b5-synth   bentuk data sintetis dari dokumen non-dev/test"
+	@echo "  b5-audit   audit leakage query/qrels/dokumen/konteks"
+	@echo "  b5-audit-strict  audit dengan exit code gagal bila ada overlap"
+	@echo "  b5-train   latih satu seed (SEED=42)"
+	@echo "  b5-smoke   smoke test 5 step ke adapters/b5_smoke"
+	@echo "  b5-serve   jalankan server PEFT kompatibel Ollama (butuh ADAPTER=...)"
 
 setup:
 	uv sync --frozen
@@ -60,3 +69,41 @@ lock-env:
 
 reproduce: ingest chunk embed index eval verify
 	@echo "Reproduksi selesai."
+
+# ------------------------------------------------------------------ B5 opsional
+SEED ?= 42
+ADAPTER ?=
+B5_DATA_CONFIG ?= configs/b5/data.yaml
+B5_TRAIN_CONFIG ?= configs/b5/train.yaml
+B5_SERVE_CONFIG ?= configs/b5/serve.yaml
+
+b5-setup:
+	bash scripts/b5/00_setup.sh
+
+b5-data:
+	$(PY) scripts/b5/prepare_data.py --config "$(B5_DATA_CONFIG)"
+
+b5-data-strict:
+	$(PY) scripts/b5/prepare_data.py --config "$(B5_DATA_CONFIG)" --strict-context
+
+b5-synth:
+	$(PY) scripts/b5/make_synthetic.py --config "$(B5_DATA_CONFIG)"
+
+b5-audit:
+	$(PY) scripts/b5/audit_leakage.py
+
+b5-audit-strict:
+	$(PY) scripts/b5/audit_leakage.py --strict
+
+b5-train:
+	$(PY) scripts/b5/train.py --config "$(B5_TRAIN_CONFIG)" --seed "$(SEED)"
+
+b5-train-strict:
+	$(PY) scripts/b5/train.py --config "$(B5_TRAIN_CONFIG)" --strict-data --seed "$(SEED)"
+
+b5-smoke:
+	$(PY) scripts/b5/train.py --config "$(B5_TRAIN_CONFIG)" --smoke
+
+b5-serve:
+	@if [ -z "$(ADAPTER)" ]; then echo "Isi ADAPTER=adapters/b5/seed_42/best"; exit 1; fi
+	$(PY) scripts/b5/serve.py --config "$(B5_SERVE_CONFIG)" --adapter "$(ADAPTER)"

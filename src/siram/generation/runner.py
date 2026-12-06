@@ -31,6 +31,7 @@ from siram.generation.config import (
     requires_retrieval,
     resolve_config_name,
     split_path,
+    uses_adaptive,
 )
 from siram.generation.fewshot import (
     build_fewshot_examples,
@@ -49,7 +50,6 @@ from siram.retrieval.api import restrict_filters_to_query
 from siram.generation.schema import (
     coerce_output,
     extract_json_object,
-    parse_model_output,
     repair_instruction,
 )
 from siram.io_utils import compute_file_sha256, read_jsonl, write_json, write_jsonl
@@ -128,9 +128,12 @@ def _parse_once(
     if citation_rewriter is not None:
         obj, accepted, citation_problems = citation_rewriter(obj)
     output, errors, warnings = coerce_output(obj, allow_citations=allow_citations)
+    if not allow_citations:
+        accepted = []
     if output is not None and not str(output.answer).strip() and output.citations:
         warnings = list(warnings) + ["sitasi dibuang karena answer kosong (tidak konsisten)."]
         output.citations = []
+        accepted = []
     meta = {
         "json_found": True,
         "warnings": list(warnings),
@@ -287,6 +290,8 @@ def _apply_verifier(
             parsed["verdict"] = "unknown"
             parsed["citations"] = []
             outcome["parsed"] = parsed
+            outcome["n_citations_accepted"] = 0
+            outcome["n_citations_verified"] = 0
             outcome["verifier_abstained"] = True
     return outcome
 
@@ -371,14 +376,27 @@ def run_generation(
         done_ids = set()
         existing_rows: List[Dict[str, Any]] = []
         if resume and items_path.exists():
-            existing_rows = read_jsonl(items_path)
+            raw_existing = read_jsonl(items_path)
+            dedup_existing: Dict[str, Dict[str, Any]] = {}
+            for row in raw_existing:
+                qid = str(row.get("query_id") or "")
+                if qid:
+                    dedup_existing[qid] = row
             done_ids = {
-                str(row.get("query_id"))
-                for row in existing_rows
-                if row.get("valid") and row.get("query_id")
+                qid
+                for qid, row in dedup_existing.items()
+                if row.get("valid")
             }
+            existing_rows = list(dedup_existing.values())
 
         todo = [r for r in records if str(r.get("query_id")) not in done_ids]
+        todo_ids = {str(r.get("query_id")) for r in todo}
+        if existing_rows:
+            existing_rows = [
+                row
+                for row in existing_rows
+                if str(row.get("query_id") or "") not in todo_ids
+            ]
         iterator = todo
         if show_progress:
             try:
@@ -404,7 +422,7 @@ def run_generation(
                 t_ret = time.perf_counter()
                 try:
                     raw_filters = record.get("filters") or None
-                    if config_name == "b4":
+                    if uses_adaptive(config_name):
                         adaptive_result = run_adaptive_retrieval(
                             retriever, run_cfg, query, raw_filters, client=active_client
                         )
@@ -419,7 +437,10 @@ def run_generation(
                         )
                         passages = retriever.retrieve(query, filters=filters)
                         context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
-                    rewriter = lambda obj, _p=passages: rewrite_citations(obj, _p)
+                    def _rewrite_citations(obj, _p=passages):
+                        return rewrite_citations(obj, _p)
+
+                    rewriter = _rewrite_citations
                 except Exception as exc:  # noqa: BLE001 - retrieval gagal untuk satu item
                     passages = []
                     retrieval_error = str(exc)
@@ -461,7 +482,7 @@ def run_generation(
                     "model": cfg.model,
                     "digest": model_digest,
                 }
-            if config_name == "b4":
+            if uses_adaptive(config_name):
                 outcome = _apply_verifier(
                     outcome,
                     passages=passages,
@@ -492,7 +513,7 @@ def run_generation(
                 "n_retrieved": len(passages),
                 **outcome,
             }
-            if config_name == "b4":
+            if uses_adaptive(config_name):
                 row["retrieval_attempts"] = adaptive_result.attempts if adaptive_result else 0
                 row["sufficiency_scores"] = (
                     adaptive_result.sufficiency_scores if adaptive_result else []
@@ -560,7 +581,7 @@ def run_generation(
                 else None
             ),
             "adaptive": (
-                summarize_adaptive(rows, run_cfg.adaptive) if config_name == "b4" else None
+                summarize_adaptive(rows, run_cfg.adaptive) if uses_adaptive(config_name) else None
             ),
             "benchmark": {
                 "split": split,
@@ -608,7 +629,7 @@ def run_generation(
             split_manifest_path=cfg.benchmark_dir / "split_manifest.json",
             result_manifest_path=manifest_path,
             extra={
-                "adaptive": run_cfg.adaptive.as_dict() if config_name == "b4" else None,
+                "adaptive": run_cfg.adaptive.as_dict() if uses_adaptive(config_name) else None,
                 "fewshot_seed": fewshot_seed,
             },
         )

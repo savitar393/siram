@@ -185,7 +185,11 @@ def evaluate_items(
             "f1": token_f1(prediction, gold_answer) if not abstained else 0.0,
             "rouge_l": rouge_l(prediction, gold_answer) if not abstained else 0.0,
             "n_citations": len(citations),
-            "n_citations_verified": int(item.get("n_citations_verified") or 0),
+            # Cap pada jumlah sitasi aktual agar artefak lama yang ter-abstain
+            # verifier tidak membuat quote_support_rate > 1.0.
+            "n_citations_verified": min(
+                int(item.get("n_citations_verified") or 0), len(citations)
+            ),
             "verdict": str(parsed.get("verdict", "")) if parsed else "",
             "prompt_tokens": int(item.get("prompt_tokens") or 0),
             "completion_tokens": int(item.get("completion_tokens") or 0),
@@ -210,6 +214,23 @@ def evaluate_items(
             row["citation_precision"] = (
                 len(cited_keys & set(relevant)) / len(cited_keys) if cited_keys else 0.0
             )
+            relevant_docs = {doc_id for (doc_id, _sec) in relevant if doc_id}
+            retrieved_docs = {
+                str(p.get("doc_id", ""))
+                for p in (item.get("retrieved") or [])
+                if isinstance(p, dict) and str(p.get("doc_id", "")).strip()
+            }
+            cited_docs = {
+                str(c.get("doc_id", ""))
+                for c in citations
+                if isinstance(c, dict) and str(c.get("doc_id", "")).strip()
+            }
+            if relevant_docs:
+                row["doc_evidence_recall"] = len(retrieved_docs & relevant_docs) / len(relevant_docs)
+                row["doc_citation_recall"] = len(cited_docs & relevant_docs) / len(relevant_docs)
+                row["doc_citation_precision"] = (
+                    len(cited_docs & relevant_docs) / len(cited_docs) if cited_docs else 0.0
+                )
         per_item.append(row)
 
     answerable = [r for r in per_item if r["answerability"] == "answerable"]
@@ -312,6 +333,27 @@ def evaluate_items(
             "citation_recall": mean(r["citation_recall"] for r in retrieval_rows)
             if retrieval_rows
             else None,
+            "doc_evidence_recall": mean(
+                r["doc_evidence_recall"]
+                for r in retrieval_rows
+                if r.get("doc_evidence_recall") is not None
+            )
+            if any(r.get("doc_evidence_recall") is not None for r in retrieval_rows)
+            else None,
+            "doc_citation_precision": mean(
+                r["doc_citation_precision"]
+                for r in retrieval_rows
+                if r.get("doc_citation_precision") is not None
+            )
+            if any(r.get("doc_citation_precision") is not None for r in retrieval_rows)
+            else None,
+            "doc_citation_recall": mean(
+                r["doc_citation_recall"]
+                for r in retrieval_rows
+                if r.get("doc_citation_recall") is not None
+            )
+            if any(r.get("doc_citation_recall") is not None for r in retrieval_rows)
+            else None,
         },
         "cost": {
             "prompt_tokens_total": sum(r["prompt_tokens"] for r in per_item),
@@ -400,14 +442,18 @@ def aggregate_across_runs(run_metrics: Sequence[Dict[str, Any]]) -> Dict[str, An
         ("abstain", "false_confident_rate"),
         ("temporal", "accuracy_where_gold_has_version_date"),
         ("citations", "mean_citations_per_item"),
+        ("citations", "quote_support_rate"),
         ("retrieval", "evidence_recall"),
         ("retrieval", "citation_precision"),
         ("retrieval", "citation_recall"),
+        ("retrieval", "doc_evidence_recall"),
+        ("retrieval", "doc_citation_precision"),
+        ("retrieval", "doc_citation_recall"),
         ("cost", "completion_tokens_mean"),
-        ("cost", "latency_s.p50"),
-        ("cost", "latency_s.p95"),
-        ("cost", "retrieval_s.p50"),
-        ("cost", "retrieval_s.p95"),
+        ("cost", "latency_s", "p50"),
+        ("cost", "latency_s", "p95"),
+        ("cost", "retrieval_s", "p50"),
+        ("cost", "retrieval_s", "p95"),
     ]
 
     summary: Dict[str, Any] = {"n_runs": len(run_metrics), "metrics": {}}

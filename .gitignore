@@ -6,7 +6,10 @@ dataset
 data/raw_rps/
 data/processed/
 data/embeddings/
+data/b5/
+data/b5_*/
 data/chroma_db/
+adapters/
 results/
 __pycache__/
 *.py[cod]

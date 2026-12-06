@@ -30,6 +30,17 @@ CONFIG_PROMPTS: Dict[str, str] = {
     # B4 = RAG self-corrective/adaptive. Prompt generator tetap B2 (kontrak output
     # sama); yang berubah hanya kebijakan retrieval + verifikasi klaim.
     "b4": "b2_naive_rag@v2",
+    # B5 = B4 + LoRA/QLoRA adapter pada generator. Prompt, retrieval, dan
+    # context budget tidak berubah; hanya bobot generator yang diganti.
+    "b5": "b2_naive_rag@v2",
+}
+
+# Konfigurasi yang memakai jalur adaptive retrieval + verifier B4. B5 sengaja
+# memakai jalur yang sama agar delta B4->B5 murni berasal dari adapter, bukan
+# dari perubahan retrieval/prompt.
+CONFIG_USES_ADAPTIVE: Dict[str, bool] = {
+    "b4": True,
+    "b5": True,
 }
 
 # Konfigurasi yang belum memakai retrieval; sitasi tidak boleh dikarang.
@@ -39,6 +50,7 @@ CONFIG_ALLOWS_CITATIONS: Dict[str, bool] = {
     "b2": True,
     "b3": True,
     "b4": True,
+    "b5": True,
 }
 
 # Konfigurasi yang membutuhkan retrieval (Qdrant) saat generasi.
@@ -48,6 +60,7 @@ CONFIG_REQUIRES_RETRIEVAL: Dict[str, bool] = {
     "b2": True,
     "b3": True,
     "b4": True,
+    "b5": True,
 }
 
 VALID_RUN_CONFIGS = tuple(CONFIG_PROMPTS.keys())
@@ -235,6 +248,11 @@ def allows_citations(config_name: str) -> bool:
 
 def requires_retrieval(config_name: str) -> bool:
     return bool(CONFIG_REQUIRES_RETRIEVAL.get(config_name, False))
+
+
+def uses_adaptive(config_name: str) -> bool:
+    """Apakah konfigurasi memakai jalur adaptive retrieval + verifier B4."""
+    return bool(CONFIG_USES_ADAPTIVE.get(config_name, False))
 
 
 def split_path(benchmark_dir: Path, split: str) -> Path:

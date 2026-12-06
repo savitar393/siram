@@ -175,6 +175,20 @@ class ClaimVerifierTest(unittest.TestCase):
         self.assertFalse(result.verifier_passed)
         self.assertEqual(result.unsupported_claims, ["Bobot tiga sks"])
 
+    def test_multiple_chunks_same_doc_section_do_not_overwrite_each_other(self) -> None:
+        passages = [
+            passage("S1", "d1", "full_core", ON_TOPIC, score=0.95),
+            passage("S2", "d1", "full_core", OFF_TOPIC, score=0.80),
+        ]
+        parsed = {
+            "claims": ["Bobot tiga sks"],
+            "citations": [{"doc_id": "d1", "section": "full_core", "quote": "berbobot tiga sks"}],
+        }
+        result = verify_claims(parsed, passages)
+        self.assertTrue(result.verifier_passed)
+        self.assertEqual(result.n_claims_verified, 1)
+        self.assertEqual(result.n_verified_citations, 1)
+
     def test_verifier_abstains_when_enabled(self) -> None:
         passages = [passage("S1", "d1", "s1", ON_TOPIC)]
         outcome = {

@@ -12,7 +12,8 @@ ditulis per strategi, dan setiap run punya `run_manifest.json`.
 | Ingest, chunking, embedding, Qdrant | tersedia |
 | Benchmark 100 query, 304 qrels | terkunci |
 | B0–B4 | harness tersedia |
-| B5 (LoRA/QLoRA), B6 (agentic) | belum diimplementasikan |
+| B5 (LoRA/QLoRA) | data/training/server tersedia; smoke lolos, adapter final belum dilatih |
+| B6 (agentic) | belum diimplementasikan |
 | Red-team, serving API/UI | belum diimplementasikan |
 
 ## Prasyarat
@@ -111,6 +112,29 @@ results/<config>/run_<n>/
 
 Gunakan content hash untuk membandingkan isi antar mesin; gunakan file hash untuk
 integritas byte.
+
+## B5 — LoRA/QLoRA
+
+Script B5 tersedia di `scripts/b5/` dan konfigurasi di `configs/b5/`:
+
+```bash
+bash scripts/b5/00_setup.sh
+.venv/bin/python scripts/b5/prepare_data.py --config configs/b5/data.yaml
+.venv/bin/python scripts/b5/make_synthetic.py --config configs/b5/data.yaml
+.venv/bin/python scripts/b5/train.py --config configs/b5/train.yaml --smoke
+```
+
+Untuk data yang benar-benar bebas dokumen dev/test:
+
+```bash
+make b5-data-strict
+make b5-audit-strict
+make b5-train-strict SEED=42
+```
+
+Panduan lengkap, cara mengubah hyperparameter, dan evaluasi B4 vs B5 ada di
+[`docs/b5.md`](docs/b5.md). Status eksperimen dev ada di
+[`docs/b5_dev_results.md`](docs/b5_dev_results.md).
 
 ## Reproducibility
 

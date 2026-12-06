@@ -1,0 +1,35 @@
+# Konfigurasi pembentukan data B5.
+# Semua path relatif terhadap root repo `siram/`.
+
+benchmark_dir: data/benchmark
+processed_dir: data/processed
+output_dir: data/b5
+
+# Harus sama dengan pipeline B4 yang dipakai saat inference.
+retrieval:
+  mode: hybrid_rerank          # dense | hybrid_rrf | hybrid_rerank
+  strategy: fixed_large        # koleksi Qdrant yang tersedia saat ini
+  qdrant_url: http://localhost:6333
+  top_k: 5
+  candidate_k: 30
+  max_chars_per_passage: 1200
+  dedup_by_doc: false
+  use_query_filters: true
+  rrf_k: 60
+
+  # Kebijakan adaptive B4; B5 memakai jalur yang sama.
+  planner: deterministic       # deterministic | llm
+  max_subqueries: 2
+  sufficiency_threshold: 0.5
+  max_retrieval_retries: 2
+  use_verifier: true
+
+# Data sintetis hanya dari dokumen yang TIDAK muncul di dev/test.
+synthetic:
+  seed: 42
+  max_docs: 240
+  max_chars_per_passage: 1200
+  easy: 80
+  multi_hop: 40
+  temporal_conflict: 40
+  unanswerable: 40

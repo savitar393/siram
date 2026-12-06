@@ -1,0 +1,45 @@
+# B5 v3 — retrain setelah perbaikan data temporal & target panjang.
+# Adapter dan hasil lama di adapters/b5 / data/b5 tetap disimpan.
+
+base_model: Qwen/Qwen3-1.7B
+model_revision: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+data_dir: data/b5_v3
+train_files:
+  - train_core.jsonl
+  - train_synthetic.jsonl
+dev_file: dev_core.jsonl
+output_dir: adapters/b5_v3
+
+seeds: [42, 43, 44]
+
+max_seq_length: 4096
+per_device_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2
+max_steps: 0
+loss_chunk_size: 128
+learning_rate: 0.0001
+warmup_ratio: 0.03
+weight_decay: 0.0
+max_grad_norm: 0.3
+logging_steps: 5
+early_stopping_patience: 1
+gradient_checkpointing: true
+optimizer: paged_adamw_8bit
+
+lora:
+  r: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+  bias: none
+
+quantization:
+  load_in_4bit: true
+  quant_type: nf4
+  double_quant: true
+  compute_dtype: bf16
