@@ -150,3 +150,95 @@ class PackScriptTest(unittest.TestCase):
         self.assertEqual(sorted(required - names), [])
         self.assertFalse([n for n in names if n.startswith("data/") or n.endswith(".pyc") or "__pycache__" in n])
         self.assertFalse([n for n in names if n.startswith("tests/")])
+
+
+# --------------------------------------------------------------------------------------
+# Notebook 02: Fase 4 (A1, A2, B0-B3 pada split dev)
+# --------------------------------------------------------------------------------------
+NOTEBOOK_02 = ROOT / "notebooks" / "colab" / "02_Phase4_Retrieval_Baselines_Dev.ipynb"
+
+
+class Phase4NotebookTest(unittest.TestCase):
+    def test_valid_and_parses_and_has_no_stored_outputs(self) -> None:
+        data = json.loads(NOTEBOOK_02.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+        self.assertGreaterEqual(len(code_cells), 10)
+        for index, cell in enumerate(code_cells):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_pins_match_the_code(self) -> None:
+        from siram.config import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL, GENERATOR_MODEL_PROFILES
+        from siram.generation.config import DEFAULT_NUM_CTX
+
+        source = code_of(NOTEBOOK_02)
+        profile = GENERATOR_MODEL_PROFILES["Qwen/Qwen3-1.7B"]
+        self.assertIn(f"MODEL_REV = '{profile['revision']}'", source)
+        self.assertIn(f"SERVED    = '{profile['served_name']}'", source)
+        self.assertIn(f"MAX_MODEL_LEN = {DEFAULT_NUM_CTX}", source)
+        self.assertIn(f"EMBEDDING_MODEL = '{DEFAULT_EMBEDDING_MODEL}'", source)
+        self.assertIn(f"RERANKER_MODEL  = '{DEFAULT_RERANKER_MODEL}'", source)
+        self.assertIn("EXPECTED_B1_PROMPT_TOKENS = 1486", source)
+
+    def test_every_gate_and_safety_check_is_present(self) -> None:
+        source = code_of(NOTEBOOK_02)
+        for needle in (
+            "qdrant_snapshot_v1_1.tar.gz",
+            "phase1_freeze.json",
+            "chunk_texts_sha256",
+            "uv pip freeze",
+            "vllm_env_torch",
+            "--strict-context",
+            "--tokenizer-download",
+            "is_bf16_supported",
+            "server_context_limit",
+            "no_context_overflow_risk",
+            "no_output_truncated",
+            "no_prompt_truncated",
+            "json_enforced_on_every_call",
+            "same_model_digest_b0_to_b3",
+            "g2_verified_on_qdrant",
+            "vllm_lock_complete",
+            "expanded_passages",
+            "--no-json-mode",
+            "phase4_summary.json",
+        ):
+            self.assertIn(needle, source)
+
+    def test_never_touches_the_test_split_or_hardcodes_secrets(self) -> None:
+        source = code_of(NOTEBOOK_02)
+        self.assertIn("DEV_SPLIT       = 'dev'", source)
+        self.assertNotRegex(source, r"--split\s+test")
+        self.assertNotRegex(source.lower(), r"(api[_-]?key|token|password)\s*=\s*['\"][^'\"]{8,}")
+        self.assertNotIn("hf_", source.split("MODEL_REV")[0])
+
+    def test_notebook_commands_are_accepted_by_the_real_cli_parser(self) -> None:
+        from siram.cli import build_parser
+
+        parser = build_parser()
+        parser.parse_args(shlex.split(
+            "eval-retrieval --strategy section_aware --qdrant-url http://localhost:6333 "
+            "--processed-dir /content/work/processed_v1_1 --benchmark-dir /content/work/benchmark_v1_1 "
+            "--split dev --mode hybrid_rerank --no-query-filters "
+            "--embedding-model intfloat/multilingual-e5-small --reranker-model BAAI/bge-reranker-v2-m3 "
+            "--output /content/work/results/phase4/retrieval/a2.json"
+        ))
+        parser.parse_args(shlex.split(
+            "generate --config b2 --runs 3 --strategy hierarchical --retrieval-mode dense --no-query-filters "
+            "--allow-preset-override --backend openai --api-base http://localhost:8000/v1 --model qwen3-1.7b "
+            "--split dev --num-ctx 12288 --tokenizer Qwen/Qwen3-1.7B --tokenizer-download --strict-context --no-progress"
+        ))
+        parser.parse_args(shlex.split(
+            "generate --config b3 --runs 3 --strategy section_aware --backend openai --api-base http://localhost:8000/v1 "
+            "--model qwen3-1.7b --split dev --num-ctx 12288 --tokenizer Qwen/Qwen3-1.7B --strict-context"
+        ))
+        parser.parse_args(shlex.split(
+            "generate --config b0 --runs 3 --no-json-mode --backend openai --api-base http://localhost:8000/v1 "
+            "--model qwen3-1.7b --split dev --num-ctx 12288 --tokenizer Qwen/Qwen3-1.7B --strict-context"
+        ))
+        parser.parse_args(shlex.split(
+            "eval-answer --results-dir /x --benchmark-dir /y --configs b0 b1 b2 b3a b3 --output-dir /x/report"
+        ))

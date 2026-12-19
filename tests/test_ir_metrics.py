@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -298,6 +299,89 @@ class CliContractTest(unittest.TestCase):
                 "Evidence_Coverage@10",
             ),
         )
+
+    def test_eval_retrieval_records_latency_and_forwards_reranker_model(self) -> None:
+        from siram.cli import cmd_eval_retrieval
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proc = root / "proc"
+            bench = root / "bench"
+            out_path = root / "out" / "ret.json"
+            proc.mkdir()
+            bench.mkdir()
+            (proc / "chunks_fixed_large.jsonl").write_text(
+                json.dumps({"chunk_id": "c1", "doc_id": "d1", "text": "bobot sks tiga sks", "metadata": {"doc_id": "d1", "section": "full_core"}}) + "\n",
+                encoding="utf-8",
+            )
+            (bench / "benchmark_dev.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"query_id": "q1", "query": "Berapa SKS mata kuliah?", "slice": "easy", "answerability": "answerable"}),
+                    json.dumps({"query_id": "q2", "query": "Apa kebijakan fiktif?", "slice": "unanswerable", "answerability": "unanswerable"}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            (bench / "qrels.jsonl").write_text(
+                "\n".join([
+                    json.dumps({"query_id": "q1", "doc_id": "d1", "relevance_level": 2, "answerability": "answerable", "evidence_span": "bobot sks tiga sks"}),
+                    json.dumps({"query_id": "q2", "doc_id": "d1", "relevance_level": 0, "answerability": "unanswerable"}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            seen_rerankers: List[str] = []
+
+            class DummyEmbedder:
+                dim = 384
+                def __init__(self, *a, **kw): pass
+
+            class DummyDense:
+                def __init__(self, *a, **kw): pass
+
+            class DummyBM25:
+                def __init__(self, chunks): self.chunks = chunks
+
+            class DummyReranker:
+                def __init__(self, model_name): seen_rerankers.append(model_name)
+
+            class DummyAPI:
+                def __init__(self, **kw): pass
+                def search(self, **kw):
+                    return [hit("d1", "bobot sks tiga sks")]
+
+            parser = build_parser()
+            args = parser.parse_args([
+                "eval-retrieval",
+                "--strategy", "fixed_large",
+                "--processed-dir", str(proc),
+                "--benchmark-dir", str(bench),
+                "--split", "dev",
+                "--mode", "hybrid_rerank",
+                "--reranker-model", "custom/reranker-test",
+                "--output", str(out_path),
+            ])
+            with (
+                patch("siram.retrieval.embedder.Embedder", DummyEmbedder),
+                patch("siram.retrieval.dense.QdrantDenseRetriever", DummyDense),
+                patch("siram.retrieval.sparse.BM25SparseRetriever", DummyBM25),
+                patch("siram.retrieval.reranker.CrossEncoderReranker", DummyReranker),
+                patch("siram.retrieval.api.RPSRetrieverAPI", DummyAPI),
+            ):
+                rc = cmd_eval_retrieval(args)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(seen_rerankers, ["custom/reranker-test"])
+            payload = json.loads(out_path.read_text(encoding="utf-8"))
+            summary = payload["summary"]
+            self.assertIn("latency_ms", summary)
+            self.assertEqual(summary["latency_ms"]["count"], 1.0)
+            self.assertGreaterEqual(summary["Avg_Latency_ms"], 0.0)
+            self.assertGreaterEqual(summary["p50_Latency_ms"], 0.0)
+            self.assertGreaterEqual(summary["p95_Latency_ms"], 0.0)
+            self.assertEqual(len(payload["per_query"]), 1)
+            self.assertIn("latency_ms", payload["per_query"][0])
+            self.assertIn("Avg_Latency_ms", payload["by_slice"]["easy"])
+            self.assertIn("p95_Latency_ms", payload["by_slice"]["easy"])
 
 
 if __name__ == "__main__":

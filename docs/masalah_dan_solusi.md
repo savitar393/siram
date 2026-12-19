@@ -1,4 +1,4 @@
-# Masalah yang ditemukan dan solusinya (Fase 1 sampai 3)
+# Masalah yang ditemukan dan solusinya (Fase 1 sampai 4)
 
 Dokumen ini mencatat **masalah nyata** yang ditemukan sejak audit v1 sampai akhir Fase 3, **bukti terukurnya**, **solusi yang diterapkan**, dan **status** tiap item. Tujuannya agar orang yang melanjutkan tahu *mengapa* kode dan keputusan sekarang berbentuk seperti itu, dan tidak mengulang kesalahan yang sama.
 
@@ -17,6 +17,7 @@ Dokumen ini mencatat **masalah nyata** yang ditemukan sejak audit v1 sampai akhi
 | D. Prompt dan few-shot | 6 | 0 | 1 |
 | E. Runtime dan infrastruktur | 8 | 1 | 1 |
 | F. Komponen yang dijadwalkan Fase 5 sampai 8 | 0 | 0 | 5 |
+| G. Temuan Fase 4 (Colab dev) | 5 | 3 | 2 |
 
 ---
 
@@ -98,6 +99,21 @@ Temuan audit yang **belum diperbaiki** dan menunggu fasenya; jangan menganggapny
 | F4 | **B6 dan red-team belum ada.** | 7 dan 8 | 4 tool read-only, `max_tool_steps=3`, anggaran bukti (`max_evidence_tokens`, bukan `max_total_tokens=6000`), 20 fixture red-team |
 | F5 | **Serving UI + API belum ada.** | 8 | FastAPI + Gradio lokal (BF16), fallback, log JSONL; evaluasi tumpukan lokal dilaporkan terpisah |
 
+## G. Temuan Fase 4 (B0 sampai B3, A1, A2 di dev; detail di desain §9.11 Q)
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| G1 | **Biner Qdrant `gnu` gagal di Colab** (`GLIBC_2.43 not found`) karena image Colab berubah sejak Fase 1. | Notebook 00 dan 02 memakai `qdrant-x86_64-unknown-linux-musl` (versi tetap 1.20.2) dan memeriksa `qdrant --version` sebelum memakai biner yang sudah ada. | Selesai |
+| G2 | **`make_client()` butuh argumen `host`** pada notebook 02 (TypeError saat menyalakan klien vLLM). | Notebook memanggil `make_client('openai', host=API_BASE, api_base=API_BASE, model=SERVED)`. | Selesai |
+| G3 | **`eval-retrieval` tidak mencatat latensi** padahal A2 mewajibkan Avg dan p95. | `cli.py` mencatat `latency_ms` per query dan menambah `Avg/p50/p95_Latency_ms` di ringkasan (dengan tes). Catatan: rata-rata query pertama bisa lebih besar dari p95 karena cold start (fixed_small: 109 ms vs p95 45 ms). | Selesai |
+| G4 | **Keluaran terpotong (`finish_reason=length`) pada B2, B3a, B3.** Cap 768: 5, 3, 3 panggilan dari 48; cap 1024: 2, 4, 0 (hierarchical 6). Penyebab: model **menyalin passage verbatim** ke `quote` atau `answer` (±3.200 sampai 3.800 karakter) padahal prompt membatasi quote 300 karakter. Menaikkan cap tidak menolong (`[length, length]` = 2.048 token) dan malah menurunkan valid_rate B3a ke 0,938. | Hasil resmi dev = rerun `phase4b` (cap 1024). Gerbang diubah **setelah melihat hasil** (disetujui pemilik) dari "harus 0" menjadi "terpotong ≤ 5% per konfigurasi dan dilaporkan per item"; B3a (8,3%) dicatat sebagai pengecualian. Perbaikan akar masalah (schema `maxLength` pada guided-JSON atau verifier yang memangkas sitasi panjang) dijadwalkan Fase 5 dan menuntut semua konfigurasi diulang. | Sebagian |
+| G5 | **Pemenang A1 diputuskan oleh satu query.** Seleksi otomatis memakai Composite (0,75·F1 + 0,25·Abstain_Recall) pada 4 query unanswerable, selisih section_aware vs hierarchical 0,0069. Desain tidak punya aturan pemilih yang dibekukan sebelumnya. | A1 = `section_aware` sebagai **tie-break biaya** (konteks 1.857 vs 3.511 token, indeks 697 vs 944 MB, 0 pemotongan di B3), bukan kemenangan performa. Hierarchical tetap dilaporkan. Pada Fase berikutnya, tulis aturan pemilih sebelum melihat angka. | Keputusan |
+| G6 | **Dev terlalu bising untuk delta kecil.** Rerun konfigurasi dan seed identik menggeser Composite sampai 0,037 (B3a 0,4565 → 0,4195); vLLM tidak deterministik sampai tingkat bit; 1 query = 0,0625 Composite. Delta B3a−B2 dan B3−B3a berubah dari +0,038/+0,022 ke +0,010/+0,063. | Dev dipakai sebagai screening saja. Klaim efek hanya untuk selisih besar (B2 vs B1; Doc-evidence recall). Perbandingan resmi memakai paired bootstrap per-query pada test. | Keputusan |
+| G7 | **Mode decoding mengubah tanda B1−B0.** B0 tanpa `json_object`: n_abstain 11/11/10, Composite 0,256 (lebih tinggi dari B1 dengan JSON 0,224) karena abstain berlebih (F1 jawaban hanya 0,092); token total 2,5×. Ini mereproduksi perilaku server PEFT lokal (10/12/11). | Semua konfigurasi tetap memakai `json_object`; tulis di Limitations. Penyebab selisih Colab vs lokal pada B0 kini terbukti. | Selesai |
+| G8 | **Retrieval: dense lemah, BM25 kuat.** Recall@10 dense 0,61 sampai 0,75 vs BM25 0,94 sampai 0,97 (query penuh nama dan kode mata kuliah; awalan `query:`/`passage:` sudah benar, jadi bukan bug). Filter tidak mengubah angka di fixed_large dan hierarchical. Q075 (3 versi RPS mata kuliah sama, 1 relevan) gagal di fixed_large. | Hybrid + rerank BGE + filter dipakai di B3; Q075 dicatat sebagai ambiguitas versi (dugaan, belum diverifikasi). | Selesai / dugaan |
+| G9 | **Provenance manifest bolong.** `git_commit` kosong (zip tanpa `.git`); `generator.host` masih nilai bawaan Ollama padahal backend vLLM. | Belum diperbaiki (kosmetik); isi `git_commit` dari `pack_colab_inputs.py` saat zip dibangun ulang. | Terbuka |
+| G10 | **Repair sitasi jarang berguna.** Per konfigurasi ±16 sampai 21 dari 48 item memicu repair (hampir semuanya karena sitasi), tetapi repair hanya dipakai 0 sampai 3 kali; menambah latensi (p50 6 sampai 10 s). | B4 tidak boleh bertumpu pada repair; verifier NLI Fase 5 memangkas klaim/sitasi tak didukung. | Terbuka |
+
 ---
 
 ## Koreksi atas klaim yang pernah keliru (jangan dipercaya bila ditemukan di catatan lama)
@@ -115,6 +131,9 @@ Selama pengerjaan beberapa pernyataan awal ternyata salah dan sudah dikoreksi. D
 9. "Ada batas 6.000 token di requirements": **tidak ada**. `NLP_IR.pdf` hanya menyebut 2k vs 6k sebagai *contoh* dua level ablasi A7; `max_total_tokens=6000` pada B6 adalah pilihan internal lama (sudah diganti).
 10. Estimasi waktu embedding "10 sampai 30 menit": **terukur ±36 menit** di L4. Estimasi waktu lokal "±40 menit per konfigurasi test": terlalu optimistis; prompt B2 lokal 12 sampai 23 detik per panggilan, dan repair bisa 2 sampai 3 panggilan per item.
 11. Pemeriksaan kebenaran metrik IR dengan BM25 pernah memakai ke-75 query answerable termasuk split `test` (agregat). Angkanya tidak dipakai memilih apa pun; jangan diulang.
+12. "Hybrid + rerank + filter jelas lebih baik daripada hierarchical, section_aware menang A1" (klaim agen Antigravity): selisih hanya satu query dari 12, dan hierarchical lebih tinggi di nDCG dan MRR pada stack B3. Keputusan section_aware adalah tie-break biaya.
+13. "Keluaran terpotong karena jawaban memang panjang, naikkan `num_predict` ke 1024": tidak benar. Penyebabnya penyalinan passage verbatim; cap 1024 tidak menghilangkan pemotongan (G4).
+14. "Setiap tahap B0 sampai B3 menaikkan skor sesuai teori": hanya B2 vs B1 dan Doc-evidence recall yang tahan terhadap rerun (G6).
 
 ## Pelajaran praktis untuk penerus
 
@@ -122,3 +141,6 @@ Selama pengerjaan beberapa pernyataan awal ternyata salah dan sudah dikoreksi. D
 - Perbedaan **mode decoding dan presisi bisa lebih besar daripada perbedaan konfigurasi B** yang sedang dibandingkan. Satu kondisi decoding untuk semua B.
 - **Uji negatif itu penting:** validator, filter, dan kutipan fuzzy masing-masing punya tes yang membuktikan pelanggaran *tertangkap*, bukan hanya data bersih yang lolos.
 - Jangan mengubah prompt yang sudah dijalankan; jangan mengubah benchmark terkunci; jangan menyentuh `test` sebelum gerbang hijau.
+- Tulis aturan pemilih (kriteria dan tie-break) **sebelum** melihat hasil; jika kriteria berubah setelah melihat data, catat sebagai post-hoc.
+- Untuk dev 16 query, jalankan rerun identik sesekali untuk mengukur derau sebelum menafsirkan selisih kecil.
+- Jika keluaran terpotong, baca teksnya (sel R3) sebelum mengubah cap; penyebabnya bisa penyalinan, bukan panjang jawaban.

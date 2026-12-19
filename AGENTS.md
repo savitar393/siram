@@ -18,7 +18,7 @@ Katalog masalah dan solusi yang sudah dikerjakan (beserta bukti dan klaim lama y
 
 ## Perintah umum
 ```bash
-.venv/bin/python -m unittest discover -s tests        # 348 tes, 2 dilewati; pytest tidak terpasang
+.venv/bin/python -m unittest discover -s tests        # 354 tes, 2 dilewati; pytest tidak terpasang
 ruff check src tests scripts                           # ruff sistem
 .venv/bin/python scripts/build_prompt_registry.py --check
 .venv/bin/python scripts/build_fewshot_v1.py --check
@@ -35,4 +35,4 @@ Selalu pakai path absolut (direktori kerja shell bisa berpindah antara `projek/`
 - Dokumentasikan keputusan dan hasil di `../DESAIN_EKSPERIMEN_COLAB_PRO.md` §9.11 (bagian status berikutnya: Q, R, ...).
 
 ## Status singkat
-Fase 1 sampai 3 selesai. **Berikutnya Fase 4**: A2/A1 retrieval, lalu B0, B1, B2, B3a, B3 di split dev, semuanya di Colab. Sebelum itu: lengkapi lock vLLM, bangun ulang zip kode, lalu notebook `02_...`. Rincian ada di `../HANDOFF_KONTEKS_UNTUK_AGEN.md` §9.
+Fase 1 sampai 4 selesai (Fase 4 ditutup 2026-12-20; hasil dan pengecualian di desain §9.11 Q). **Berikutnya Fase 5**: 5.1 verifier NLI + `Unsupported_Claim_Rate` + batas panjang kutipan, 5.2 planner/kecukupan/retry B4. Rincian di `../HANDOFF_KONTEKS_UNTUK_AGEN.md` §9.

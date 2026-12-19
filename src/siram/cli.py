@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -492,6 +493,7 @@ def cmd_index_status(args: argparse.Namespace) -> int:
 
 def cmd_eval_retrieval(args: argparse.Namespace) -> int:
     """Evaluasi retrieval (dense/BM25/hybrid/rerank) dengan metrik tunggal `eval.ir_metrics`."""
+    from siram.generation.client import summarize_latency
     from siram.io_utils import read_jsonl
     from siram.retrieval.api import RPSRetrieverAPI
     from siram.eval import ir_metrics
@@ -505,6 +507,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         processed_dir=Path(args.processed_dir),
         qdrant_url=args.qdrant_url,
         embedding_model_name=args.embedding_model,
+        reranker_model_name=args.reranker_model,
         benchmark_dir=Path(args.benchmark_dir),
     )
     chunks_path = cfg.chunks_path(args.strategy)
@@ -557,6 +560,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         query_id = str(record.get("query_id"))
         query_text = str(record.get("query", ""))
         filters = resolve_query_filters(query_text, enabled=not args.no_query_filters)
+        t0 = time.perf_counter()
         hits = api.search(
             query=query_text,
             top_k=args.depth,
@@ -566,12 +570,15 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
             rrf_k=args.rrf_k,
             dedup_by_doc=False,
         )
+        latency_ms = (time.perf_counter() - t0) * 1000.0
         scores = ir_metrics.evaluate_query(hits, qrels[query_id])
         assert scores is not None
         scores["slice"] = record.get("slice", "")
         scores["filters_used"] = filters or {}
+        scores["latency_ms"] = round(latency_ms, 2)
         per_query.append(scores)
 
+    latency_stats = summarize_latency([r["latency_ms"] for r in per_query])
     summary = {
         "mode": args.mode,
         "strategy": args.strategy,
@@ -583,11 +590,22 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         "depth_chunks": args.depth,
         "metric_version": "ir_metrics_v1",
         **ir_metrics.summarize(per_query),
+        "latency_ms": latency_stats,
+        "Avg_Latency_ms": latency_stats["mean"],
+        "p50_Latency_ms": latency_stats["p50"],
+        "p95_Latency_ms": latency_stats["p95"],
     }
     by_slice = {}
     for slice_name in sorted({str(r["slice"]) for r in per_query if r["slice"]}):
         rows = [r for r in per_query if r["slice"] == slice_name]
-        by_slice[slice_name] = {"n_queries": len(rows), **ir_metrics.summarize(rows)}
+        slice_latency = summarize_latency([r["latency_ms"] for r in rows])
+        by_slice[slice_name] = {
+            "n_queries": len(rows),
+            **ir_metrics.summarize(rows),
+            "latency_ms": slice_latency,
+            "Avg_Latency_ms": slice_latency["mean"],
+            "p95_Latency_ms": slice_latency["p95"],
+        }
     out_path = Path(args.output) if args.output else Path("results") / f"retrieval_{args.strategy}_{args.mode}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_json({"summary": summary, "by_slice": by_slice, "per_query": per_query}, out_path)
@@ -599,6 +617,10 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         f"  Recall@5={summary['Recall@5']:.4f} | Recall@10={summary['Recall@10']:.4f} | "
         f"MRR@10={summary['MRR@10']:.4f} | nDCG@10={summary['nDCG@10']:.4f} | "
         f"Passage_Recall@10={summary['Passage_Recall@10']:.4f}"
+    )
+    print(
+        f"  Latency_ms: avg={summary['Avg_Latency_ms']:.2f} | "
+        f"p50={summary['p50_Latency_ms']:.2f} | p95={summary['p95_Latency_ms']:.2f}"
     )
     print(f"  dilewati (unanswerable/tanpa qrels): {n_skipped}")
     print(f"  Detail: {out_path}")
