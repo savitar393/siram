@@ -89,12 +89,19 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     )
     print(f"Jumlah dokumen diproses: {len(df_work):,} dokumen")
 
+    pii_path_map: Dict[str, str] = {}
     corpus_docs, dedup_stats = build_structured_corpus(
         df_work,
         near_dup_threshold=cfg.near_dup_threshold,
         show_progress=not args.no_progress,
+        path_map=pii_path_map,
     )
     save_corpus(corpus_docs, cfg.corpus_path)
+    if pii_path_map:
+        private_dir = Path(args.processed_dir).resolve().parent / "private"
+        private_dir.mkdir(parents=True, exist_ok=True)
+        write_json(pii_path_map, private_dir / "path_map.json")
+        print(f"Peta path PII (jangan di-commit): {private_dir / 'path_map.json'}")
 
     source_register = build_source_register(
         corpus_docs=corpus_docs,

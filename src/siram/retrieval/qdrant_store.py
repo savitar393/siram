@@ -42,6 +42,7 @@ PAYLOAD_SCALAR_FIELDS: Tuple[str, ...] = (
     "revision_number",
     "published_date",
     "effective_date",
+    "effective_date_source",
     "section",
     "chunk_strategy",
     "chunk_index",

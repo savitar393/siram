@@ -11,7 +11,7 @@ CONFIG ?= b0
 RUNS ?= 3
 COMPOSE_FILE ?= compose.yaml
 
-.PHONY: help setup services ingest chunk embed index generate eval verify lock-env reproduce b5-setup b5-data b5-data-strict b5-synth b5-audit b5-audit-strict b5-train b5-train-strict b5-smoke b5-serve
+.PHONY: help setup services ingest chunk embed index generate eval verify pii-report lock-env reproduce b5-setup b5-data b5-data-strict b5-synth b5-audit b5-audit-strict b5-train b5-train-strict b5-smoke b5-serve
 
 help:
 	@echo "Targets:"
@@ -24,6 +24,7 @@ help:
 	@echo "  generate   jalankan B<CONFIG> pada split SPLIT"
 	@echo "  eval       evaluasi retrieval + jawaban"
 	@echo "  verify     cek jumlah/hash artefak"
+	@echo "  pii-report pindai PII pada korpus, chunk, dan benchmark (FAIL=1 gagal bila ada)"
 	@echo "  lock-env   tulis environment.lock.json"
 	@echo "  reproduce  ingest -> chunk -> embed -> index -> eval -> verify"
 	@echo "  b5-setup   instal dependensi PEFT/QLoRA + cek GPU"
@@ -63,6 +64,9 @@ eval:
 
 verify:
 	$(PY) scripts/verify_artifacts.py --processed-dir "$(PROCESSED_DIR)" --embeddings-dir "$(EMBEDDINGS_DIR)" --benchmark-dir "$(BENCHMARK_DIR)" --strategy "$(STRATEGY)"
+
+pii-report:
+	$(PY) scripts/pii_report.py --processed-dir "$(PROCESSED_DIR)" --strategies $(STRATEGIES) --benchmark-dir "$(BENCHMARK_DIR)" --output-json "$(PROCESSED_DIR)/pii_report.json" --output-md docs/pii_report.md $(if $(FAIL),--fail-on-found,)
 
 lock-env:
 	$(PY) scripts/lock_environment.py

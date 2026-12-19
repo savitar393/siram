@@ -17,6 +17,7 @@ from siram.ingestion.extractor import (
     extract_text_from_pdf,
     normalize_rps_text,
 )
+from siram.ingestion.pii import redact_path, scrub_text
 from siram.io_utils import (
     compute_file_sha256,
     compute_records_sha256,
@@ -47,8 +48,16 @@ def build_structured_corpus(
     df_input: pd.DataFrame,
     near_dup_threshold: float = 0.92,
     show_progress: bool = True,
+    scrub_pii: bool = True,
+    path_map: Optional[Dict[str, str]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """Ekstrak, normalisasi, dan deduplikasi 3 lapis (versi, exact hash, near-dup) dokumen RPS."""
+    """Ekstrak, normalisasi, dan deduplikasi 3 lapis (versi, exact hash, near-dup) dokumen RPS.
+
+    Dengan `scrub_pii=True` (default), NIP, email, dan telepon berkata kunci pada teks
+    disamarkan sebelum metadata, hash, dan shingle dihitung; NIP-Base64 pada path file
+    diganti token `redacted-<sha8>`. `path_map` (opsional) diisi `{path_bersih: path_asli}`
+    agar tim tetap dapat menelusuri file sumber tanpa menyimpannya di korpus.
+    """
     raw_extracted: List[Dict[str, Any]] = []
     stats = {
         "total_input": len(df_input),
@@ -57,6 +66,10 @@ def build_structured_corpus(
         "exact_duplicates_removed": 0,
         "near_duplicates_removed": 0,
         "final_corpus_count": 0,
+        "pii_docs_nip": 0,
+        "pii_docs_email": 0,
+        "pii_docs_phone": 0,
+        "pii_paths_redacted": 0,
     }
 
     iterator = df_input.iterrows()
@@ -72,6 +85,11 @@ def build_structured_corpus(
             if len(norm_text.split()) < 20:
                 stats["extraction_failed"] += 1
                 continue
+            if scrub_pii:
+                norm_text, pii_counts = scrub_text(norm_text)
+                stats["pii_docs_nip"] += int(pii_counts["nip"] > 0)
+                stats["pii_docs_email"] += int(pii_counts["email"] > 0)
+                stats["pii_docs_phone"] += int(pii_counts["phone"] > 0)
             parsed = extract_rps_metadata_and_sections(norm_text, row_dict)
         except Exception:
             stats["extraction_failed"] += 1
@@ -90,6 +108,19 @@ def build_structured_corpus(
         doc_id = f"{fak_slug}_{jenjang_slug}_{prodi_slug}_{mk_slug}"
         content_hash = hashlib.sha256(parsed["core_text"].encode("utf-8")).hexdigest()
 
+        local_pdf_path = str(row_dict["local_pdf_path"])
+        source_url = str(row_dict.get("url_detail_mk") or local_pdf_path)
+        s3_key = str(row_dict.get("s3_key", "") or "")
+        if scrub_pii:
+            clean_local, map_local = redact_path(local_pdf_path)
+            clean_url, _ = redact_path(source_url)
+            clean_s3, _ = redact_path(s3_key)
+            if map_local:
+                stats["pii_paths_redacted"] += 1
+                if path_map is not None:
+                    path_map[clean_local] = local_pdf_path
+            local_pdf_path, source_url, s3_key = clean_local, clean_url, clean_s3
+
         raw_extracted.append(
             {
                 "doc_id": doc_id,
@@ -104,15 +135,16 @@ def build_structured_corpus(
                 "jenis_mk": parsed["jenis_mk"],
                 "dosen_pengembang": parsed["dosen_pengembang"],
                 "kaprodi": parsed["kaprodi"],
-                "source_local_path": row_dict["local_pdf_path"],
-                "source_url": row_dict.get("url_detail_mk") or row_dict["local_pdf_path"],
-                "source_s3_key": row_dict.get("s3_key", ""),
+                "source_local_path": local_pdf_path,
+                "source_url": source_url,
+                "source_s3_key": s3_key,
                 "tahun_rps": parsed["tahun_rps"],
                 "version": parsed["version"],
                 "revision_number": parsed["revision_number"],
                 "created_date": parsed["created_date"],
                 "published_date": parsed["published_date"],
                 "effective_date": parsed["effective_date"],
+                "effective_date_source": parsed["effective_date_source"],
                 "num_pages": num_pages,
                 "word_count": len(parsed["core_text"].split()),
                 "content_hash": content_hash,

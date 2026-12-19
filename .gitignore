@@ -21,3 +21,4 @@ dist/
 ollama_data/
 qdrant_data/
 models/
+data/private/

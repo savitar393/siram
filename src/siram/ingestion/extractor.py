@@ -118,27 +118,89 @@ def parse_filename_fallback(file_name: str) -> Dict[str, str]:
     }
 
 
+EFFECTIVE_YEAR_MIN = 2015
+EFFECTIVE_YEAR_MAX = 2026
+DEFAULT_EFFECTIVE_DATE = "2026-08-01"
+
+
+def is_plausible_year(value: Any) -> bool:
+    """True bila `value` adalah tahun 4 digit dalam rentang RPS OCW UNS (2015-2026)."""
+    text = str(value or "").strip()
+    return text.isdigit() and len(text) == 4 and EFFECTIVE_YEAR_MIN <= int(text) <= EFFECTIVE_YEAR_MAX
+
+
+def is_plausible_iso_date(value: Any) -> bool:
+    """True bila `value` berformat YYYY-MM-DD dengan tahun, bulan, dan hari yang masuk akal."""
+    match = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", str(value or "").strip())
+    if not match:
+        return False
+    year, month, day = match.group(1), int(match.group(2)), int(match.group(3))
+    return is_plausible_year(year) and 1 <= month <= 12 and 1 <= day <= 31
+
+
+def _semester_start(ref_date: str) -> str:
+    """Awal semester akademik (08-01 untuk bulan >= 5, selain itu 02-01)."""
+    year, month = int(ref_date[:4]), int(ref_date[5:7])
+    return f"{year}-08-01" if month >= 5 else f"{year}-02-01"
+
+
+def derive_effective_date_with_source(
+    tahun_rps: str,
+    s3_key: str,
+    tanggal_dibuat: str,
+    published_date: str,
+) -> Tuple[str, str]:
+    """Tentukan (tanggal_efektif, sumber) dari periode akademik atau tanggal dokumen.
+
+    Urutan prioritas sama dengan versi sebelumnya, tetapi setiap kandidat harus
+    masuk akal (tahun 2015-2026, bulan dan hari valid). Tanpa penjaga ini,
+    `Tanggal Dibuat` seperti `0000-00-00` atau `2001-08-25` menghasilkan
+    `0-02-01` atau `2001-08-01`. Dokumen yang kandidat pertamanya sudah valid
+    tidak berubah.
+
+    Sumber: `s3_key`, `created`, `published`, `tahun`, atau `unverified`.
+    """
+    m_period = re.search(r"(20\d{2})\s*_?([AB])", str(s3_key or ""), flags=re.I)
+    if m_period and is_plausible_year(m_period.group(1)):
+        year = int(m_period.group(1))
+        sem_code = m_period.group(2).upper()
+        return (f"{year}-08-01" if sem_code == "A" else f"{year + 1}-02-01"), "s3_key"
+
+    if is_plausible_iso_date(tanggal_dibuat):
+        return _semester_start(str(tanggal_dibuat).strip()), "created"
+
+    if is_plausible_iso_date(published_date):
+        return _semester_start(str(published_date).strip()), "published"
+
+    if is_plausible_year(tahun_rps):
+        return f"{str(tahun_rps).strip()}-08-01", "tahun"
+
+    return DEFAULT_EFFECTIVE_DATE, "unverified"
+
+
 def derive_effective_date(
     tahun_rps: str,
     s3_key: str,
     tanggal_dibuat: str,
     published_date: str,
 ) -> str:
-    """Menentukan tanggal efektif RPS dari periode akademik atau tanggal dokumen."""
-    m_period = re.search(r"(20\d{2})\s*_?([AB])", str(s3_key or ""), flags=re.I)
-    if m_period:
-        year = int(m_period.group(1))
-        sem_code = m_period.group(2).upper()
-        return f"{year}-08-01" if sem_code == "A" else f"{year + 1}-02-01"
+    """Menentukan tanggal efektif RPS (lihat `derive_effective_date_with_source`)."""
+    return derive_effective_date_with_source(tahun_rps, s3_key, tanggal_dibuat, published_date)[0]
 
-    ref_date = tanggal_dibuat or published_date
-    if ref_date and re.match(r"^(\d{4})-(\d{2})-\d{2}$", ref_date):
-        yr, mo = int(ref_date[:4]), int(ref_date[5:7])
-        return f"{yr}-08-01" if mo >= 5 else f"{yr}-02-01"
 
-    if str(tahun_rps).isdigit() and len(str(tahun_rps)) == 4:
-        return f"{tahun_rps}-08-01"
-    return "2026-08-01"
+def sanitize_tahun_rps(tahun_rps: Any, file_name: str) -> str:
+    """Pastikan tahun RPS masuk akal; bila tidak, coba tahun pada nama file.
+
+    Dua dokumen FT-PWK tanpa petunjuk tahun mengambil tahun dari tanggal
+    dibuat (2006 dan 2008) sehingga versi menjadi `2006-v15`. Nama filenya
+    memuat 2025. Dokumen dengan tahun yang sudah masuk akal tidak berubah.
+    """
+    if is_plausible_year(tahun_rps):
+        return str(tahun_rps).strip()
+    match = re.search(r"_(20\d{2})_", str(file_name or ""))
+    if match and is_plausible_year(match.group(1)):
+        return match.group(1)
+    return str(tahun_rps)
 
 
 def extract_rps_metadata_and_sections(norm_text: str, file_row: Dict[str, Any]) -> Dict[str, Any]:
@@ -211,12 +273,13 @@ def extract_rps_metadata_and_sections(norm_text: str, file_row: Dict[str, Any]) 
         or tanggal_dibuat
         or file_row.get("file_mtime", "2026-08-01")
     )
-    tahun_rps = (
+    tahun_rps = sanitize_tahun_rps(
         file_row.get("tahun_hint")
         or fn_info["tahun"]
-        or (published_date[:4] if len(published_date) >= 4 else "2026")
+        or (published_date[:4] if len(published_date) >= 4 else "2026"),
+        file_row.get("file_name", ""),
     )
-    effective_date = derive_effective_date(
+    effective_date, effective_date_source = derive_effective_date_with_source(
         tahun_rps,
         file_row.get("s3_key", ""),
         tanggal_dibuat,
@@ -283,6 +346,7 @@ def extract_rps_metadata_and_sections(norm_text: str, file_row: Dict[str, Any]) 
         "created_date": tanggal_dibuat or published_date,
         "published_date": published_date,
         "effective_date": effective_date,
+        "effective_date_source": effective_date_source,
         "sections": sections,
         "core_text": core_text,
     }
