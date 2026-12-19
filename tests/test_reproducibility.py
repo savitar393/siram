@@ -8,7 +8,7 @@ from pathlib import Path
 
 from siram.ingestion.corpus import compute_corpus_content_sha256
 from siram.ingestion.scanner import scan_dataset_directory
-from siram.io_utils import compute_records_sha256
+from siram.io_utils import compute_records_sha256, write_json, write_jsonl
 from siram.reproducibility import build_run_manifest
 from siram.retrieval.chunking import compute_chunk_texts_sha256
 
@@ -61,6 +61,16 @@ class ReproducibilityHashTest(unittest.TestCase):
             }
         ]
         self.assertEqual(compute_chunk_texts_sha256(first), compute_chunk_texts_sha256(second))
+
+    def test_write_json_and_jsonl_always_use_lf_line_endings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jsonl_path = write_jsonl([{"a": 1}, {"b": 2}], root / "items.jsonl")
+            json_path = write_json({"a": [1, 2], "b": {"c": 3}}, root / "manifest.json")
+            self.assertNotIn(b"\r\n", jsonl_path.read_bytes())
+            self.assertIn(b"\n", jsonl_path.read_bytes())
+            self.assertNotIn(b"\r\n", json_path.read_bytes())
+            self.assertIn(b"\n", json_path.read_bytes())
 
 
 class ScannerPathTest(unittest.TestCase):

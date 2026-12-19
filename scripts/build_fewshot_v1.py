@@ -327,7 +327,7 @@ def main() -> int:
             return 0
         print(f"BEDA: {FEWSHOT_V1_PATH.name} tidak sama dengan hasil bangun")
         return 1
-    FEWSHOT_V1_PATH.write_text(text, encoding="utf-8")
+    FEWSHOT_V1_PATH.write_text(text, encoding="utf-8", newline="\n")
     print(f"Ditulis {FEWSHOT_V1_PATH} ({len(text)} byte)")
     return 0
 

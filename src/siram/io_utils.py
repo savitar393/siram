@@ -14,7 +14,7 @@ def write_jsonl(records: Iterable[Dict[str, Any]], path: PathLike) -> Path:
     """Simpan iterable dictionary ke file JSONL (UTF-8)."""
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as f:
+    with out_path.open("w", encoding="utf-8", newline="\n") as f:
         for record in records:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
     return out_path
@@ -36,7 +36,7 @@ def write_json(data: Any, path: PathLike, indent: int = 2) -> Path:
     """Simpan objek Python ke file JSON terformat (UTF-8)."""
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as f:
+    with out_path.open("w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, indent=indent, ensure_ascii=False)
     return out_path
 

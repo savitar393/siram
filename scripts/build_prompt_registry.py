@@ -99,7 +99,7 @@ def main() -> int:
         print(f"BEDA: {OUT.relative_to(ROOT)} tidak sinkron; jalankan scripts/build_prompt_registry.py")
         return 1
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(text, encoding="utf-8")
+    OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"Ditulis {OUT} ({len(PROMPT_REGISTRY)} prompt)")
     return 0
 

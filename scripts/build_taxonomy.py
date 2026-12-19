@@ -56,7 +56,7 @@ def main() -> int:
         print(f"BEDA: {out} tidak sama dengan hasil dari {corpus.name}")
         return 1
 
-    out.write_text(text, encoding="utf-8")
+    out.write_text(text, encoding="utf-8", newline="\n")
     print(
         f"Ditulis {out}: {len(taxonomy['fakultas'])} fakultas, "
         f"{len(taxonomy['prodi'])} entri prodi"
