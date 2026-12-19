@@ -12,7 +12,26 @@ DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 EMBEDDING_MODEL_REVISIONS: Dict[str, str] = {
     "intfloat/multilingual-e5-small": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
 }
-DEFAULT_RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+# P3: reranker multibahasa. Model lama (ms-marco-MiniLM-L-6-v2) hanya dilatih untuk bahasa Inggris
+# dan tetap terdaftar di RERANKER_MODEL_PROFILES agar hasil lama dapat direproduksi.
+DEFAULT_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
+# Revisi diambil dari API metadata Hugging Face pada 2026-12-19 (model tidak digated).
+RERANKER_MODEL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "BAAI/bge-reranker-v2-m3": {
+        "revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+        "max_length": 1024,
+    },
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": {"revision": None, "max_length": 512, "legacy": True},
+}
+# Model generator (B0-B6). Revisi di-pin (dari API metadata Hugging Face, 2026-12-19; model tidak digated)
+# supaya Colab (vLLM) dan laptop (server PEFT) memuat bobot yang persis sama.
+GENERATOR_MODEL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "Qwen/Qwen3-1.7B": {
+        "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+        "params": 2031739904,
+        "served_name": "qwen3-1.7b",
+    },
+}
 DEFAULT_QDRANT_URL = "http://localhost:6333"
 DEFAULT_COLLECTION_PREFIX = "siram"
 DEFAULT_GENERATION_MODEL = "qwen3:1.7B"

@@ -163,11 +163,17 @@ done
 
 Ketentuan yang dijaga kode:
 
-- `eval-retrieval` hanya menilai query **answerable** secara default; pakai
-  `--include-unanswerable` bila ingin melihat perilaku pada qrel distraktor.
-- Metadata filter **tidak** dipakai mentah dari benchmark. `restrict_filters_to_query`
-  membuang filter yang nilainya tidak disebut eksplisit di teks query, karena sebagian
-  `filters` berasal dari metadata dokumen gold (berpotensi bocor).
+- `eval-retrieval` memakai satu modul metrik (`siram.eval.ir_metrics`): peringkat per
+  dokumen unik, nDCG bergradasi `2^rel - 1` dari `qrels.jsonl` (selalu <= 1,0), dan
+  `Passage_Recall` berbasis tumpang tindih `evidence_span` (adil untuk `fixed_*`).
+  Query **unanswerable tidak dinilai** (tujuh baris qrels `rel=1` pada lima query itu
+  adalah konteks pengecoh; lihat `data/benchmark_v1_1/CHANGELOG_v1.1.md`). Flag
+  `--include-unanswerable` sudah dihapus; kedalaman chunk diatur `--depth` (default 50).
+- Metadata filter **tidak** pernah dibaca dari benchmark. `extract_query_filters`
+  (`siram.retrieval.query_filters`) menurunkan `kode_fakultas`/`prodi`/`jenjang` hanya
+  dari teks query memakai taksonomi korpus; query perbandingan atau yang menyebut lebih
+  dari satu prodi/fakultas menghasilkan `{}`. Field `filters` pada benchmark hanya
+  berstatus `gold_scope` (kunci jawaban) dan tidak boleh dipakai di jalur retrieval.
 - `rrf_k`, `use_query_filters`, model reranker, dan `resolved_collection` tercatat di
   `manifest.json`; laporan memuat latency generasi dan retrieval p50/p95.
 - Query tanpa filter yang disebut user tetap dijalankan tanpa filter, jadi klaim B3 harus

@@ -24,6 +24,7 @@ from siram.generation.config import AdaptiveConfig, GenerationConfig
 from siram.generation.rag import RetrievedPassage, build_context, _quote_supported
 from siram.generation.schema import extract_json_object
 from siram.retrieval.api import restrict_filters_to_query
+from siram.retrieval.query_filters import resolve_query_filters
 
 # ---------------------------------------------------------------- query planner
 
@@ -276,15 +277,13 @@ def run_adaptive_retrieval(
     retriever: Any,
     config: GenerationConfig,
     query: str,
-    raw_filters: Optional[Dict[str, Any]] = None,
     client: Optional[Any] = None,
 ) -> AdaptiveRetrievalResult:
     """Retrieve dengan retry terbatas sampai skor kecukupan bukti tercapai."""
     retrieval = config.retrieval
     adaptive = config.adaptive
-    filters = (
-        restrict_filters_to_query(raw_filters, query) if retrieval.use_query_filters else None
-    )
+    # Filter hanya dari teks query (P2); record benchmark tidak pernah dilihat.
+    filters = resolve_query_filters(query, enabled=retrieval.use_query_filters)
     plan = make_plan(query, filters, adaptive, config, client=client)
 
     active_filters = plan.filters
@@ -299,7 +298,7 @@ def run_adaptive_retrieval(
         t0 = time.perf_counter()
         for subquery in plan.subqueries:
             for passage in retriever.retrieve(subquery, filters=active_filters, top_k=top_k):
-                merged.setdefault(passage.chunk_id, passage)
+                merged.setdefault(passage.merge_key, passage)
         retrieval_s += time.perf_counter() - t0
 
         scored = _rerank(merged, top_k)
@@ -313,7 +312,9 @@ def run_adaptive_retrieval(
             active_filters = None
 
     passages = _rerank(merged, int(retrieval.top_k))
-    context = build_context(passages, retrieval.max_chars_per_passage)
+    context = build_context(
+        passages, retrieval.max_chars_per_passage, retrieval.max_chars_per_parent
+    )
     return AdaptiveRetrievalResult(
         passages=passages,
         filters=active_filters,

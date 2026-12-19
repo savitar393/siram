@@ -6,7 +6,8 @@
 |---|---|---|
 | Embedding passage/query | `intfloat/multilingual-e5-small` | 384 dim, 512 token, prefix `passage: ` / `query: ` |
 | Revisi embedding | `614241f622f53c4eeff9890bdc4f31cfecc418b3` | dipin di `config.py` dan `environment.lock.json` |
-| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` | cross-encoder untuk B3 |
+| Reranker | `BAAI/bge-reranker-v2-m3` | cross-encoder multibahasa untuk B3+, `max_length=1024`; skor akhir `0,70*sigmoid(logit) + 0,30*rrf_norm` (selalu di [0, 1]) |
+| Revisi reranker | `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` | dipin di `RERANKER_MODEL_PROFILES` (`config.py`); model lama `ms-marco-MiniLM-L-6-v2` (hanya Inggris) tetap bisa dipakai hanya untuk mereproduksi hasil v1 |
 | Generator | `qwen3:1.7B` | Ollama, `think=false`, JSON mode |
 | Generator cadangan | model Ollama lain | harus dicatat di manifest jika diganti |
 

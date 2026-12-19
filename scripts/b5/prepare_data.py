@@ -36,7 +36,13 @@ from siram.generation.b5.data import (
     load_corpus_docs,
     validate_target,
 )
-from siram.generation.config import AdaptiveConfig, GenerationConfig, RetrievalConfig
+from siram.generation.config import (
+    DEFAULT_MAX_CHARS_PER_PARENT,
+    DEFAULT_MAX_CHARS_PER_PASSAGE,
+    AdaptiveConfig,
+    GenerationConfig,
+    RetrievalConfig,
+)
 from siram.generation.rag import RagRetriever
 from siram.io_utils import compute_file_sha256, read_jsonl, write_json, write_jsonl
 
@@ -49,7 +55,8 @@ def _retrieval_config(raw: Dict[str, Any]) -> RetrievalConfig:
         qdrant_url=str(raw.get("qdrant_url", "http://localhost:6333")),
         top_k=int(raw.get("top_k", 5)),
         candidate_k=int(raw.get("candidate_k", 30)),
-        max_chars_per_passage=int(raw.get("max_chars_per_passage", 1200)),
+        max_chars_per_passage=int(raw.get("max_chars_per_passage", DEFAULT_MAX_CHARS_PER_PASSAGE)),
+        max_chars_per_parent=int(raw.get("max_chars_per_parent", DEFAULT_MAX_CHARS_PER_PARENT)),
         dedup_by_doc=bool(raw.get("dedup_by_doc", False)),
         use_query_filters=bool(raw.get("use_query_filters", True)),
         rrf_k=int(raw.get("rrf_k", 60)),
@@ -74,7 +81,6 @@ def _build_rows(
 
     for index, record in enumerate(selected, start=1):
         query = str(record.get("query", "")).strip()
-        raw_filters = record.get("filters") or None
         relevant = {
             str(doc_id)
             for doc_id in (record.get("relevant_doc_ids") or record.get("primary_doc_ids") or [])
@@ -94,7 +100,6 @@ def _build_rows(
                 retriever,
                 generation_config,
                 query,
-                raw_filters,
                 client=None,
             )
             passages = adaptive_result.passages

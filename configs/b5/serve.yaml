@@ -2,7 +2,7 @@
 # Jalankan B4 (base-only) dan B5 (adapter) di port berbeda.
 
 base_model: Qwen/Qwen3-1.7B
-model_revision: ""
+model_revision: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e   # dipin 2026-12-19 (GENERATOR_MODEL_PROFILES)
 adapter_path: ""               # isi lewat --adapter saat menjalankan B5
 host: 127.0.0.1
 port: 11435
@@ -12,6 +12,6 @@ temperature: 0.2
 top_p: 0.95
 top_k: 20
 repetition_penalty: 1.0
-num_ctx: 8192
+num_ctx: 12288               # prompt B2 sampai ±10 rb token + keluaran 768 + satu repair
 load_in_4bit: true
 compute_dtype: bf16

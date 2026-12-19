@@ -63,7 +63,7 @@ class FakeRetriever:
 class B4ConfigTest(unittest.TestCase):
     def test_b4_registered_with_b2_prompt_and_retrieval(self) -> None:
         self.assertEqual(resolve_config_name("B4"), "b4")
-        self.assertEqual(prompt_id_for("b4"), "b2_naive_rag@v2")
+        self.assertEqual(prompt_id_for("b4"), "b2_rag@v3")
         self.assertTrue(allows_citations("b4"))
         self.assertTrue(requires_retrieval("b4"))
 

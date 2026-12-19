@@ -1,0 +1,152 @@
+"""Pastikan notebook Colab 00 berupa JSON valid dan semua sel kodenya lolos parse."""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import json
+import re
+import shlex
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+NOTEBOOK = Path(__file__).resolve().parents[1] / "notebooks" / "colab" / "00_Setup_Patch_Index.ipynb"
+
+
+class ColabNotebookTest(unittest.TestCase):
+    def test_notebook_is_valid_and_parses(self) -> None:
+        data = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+        self.assertGreaterEqual(len(code_cells), 9)
+        for index, cell in enumerate(code_cells):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_notebook_guards_every_gate(self) -> None:
+        source = "\n".join("".join(c["source"]) for c in json.loads(NOTEBOOK.read_text())["cells"] if c["cell_type"] == "code")
+        for needle in ("--recreate", "index_gate.py", "pii_report.py", "--fail-on-found", "assert r.returncode == 0"):
+            self.assertIn(needle, source)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# --------------------------------------------------------------------------------------
+# Notebook 01: runtime vLLM + uji asap B0/B1 (Fase 3.1/3.5)
+# --------------------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOK_01 = ROOT / "notebooks" / "colab" / "01_Runtime_vLLM_Smoke.ipynb"
+
+
+def code_of(path: Path) -> str:
+    cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+    return "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+
+
+class RuntimeNotebookTest(unittest.TestCase):
+    def test_valid_and_parses_and_has_no_stored_outputs(self) -> None:
+        data = json.loads(NOTEBOOK_01.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        for index, cell in enumerate(c for c in data["cells"] if c["cell_type"] == "code"):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_pins_match_the_code(self) -> None:
+        from siram.config import GENERATOR_MODEL_PROFILES
+        from siram.generation.config import DEFAULT_NUM_CTX
+
+        source = code_of(NOTEBOOK_01)
+        profile = GENERATOR_MODEL_PROFILES["Qwen/Qwen3-1.7B"]
+        self.assertIn(f"MODEL_REV = '{profile['revision']}'", source)
+        self.assertIn(f"SERVED    = '{profile['served_name']}'", source)
+        self.assertIn(f"MAX_MODEL_LEN = {DEFAULT_NUM_CTX}", source)
+        serve_yaml = (ROOT / "configs" / "b5" / "serve.yaml").read_text(encoding="utf-8")
+        self.assertIn(profile["revision"], serve_yaml)
+
+    def test_expected_token_count_matches_the_real_tokenizer_when_cached(self) -> None:
+        from siram.generation.prompts import build_messages
+        from siram.generation.tokens import TokenizerUnavailable, load_token_counter
+
+        match = re.search(r"EXPECTED_B1_PROMPT_TOKENS = (\d+)", code_of(NOTEBOOK_01))
+        self.assertIsNotNone(match)
+        try:
+            counter = load_token_counter("Qwen/Qwen3-1.7B")
+        except TokenizerUnavailable:
+            self.skipTest("tokenizer Qwen3 tidak ada di cache lokal")
+        self.assertEqual(counter.count_messages(build_messages("b1_structured@v2", "Apa itu SKS?")), int(match.group(1)))
+
+    def test_every_gate_and_safety_check_is_present(self) -> None:
+        source = code_of(NOTEBOOK_01)
+        for needle in (
+            "--strict-context", "--tokenizer-download", "is_bf16_supported", "assert local_count == EXPECTED_B1_PROMPT_TOKENS",
+            "assert reply.prompt_tokens == local_count", "server_context_limit", "no_context_overflow_risk",
+            "no_output_truncated", "no_prompt_truncated", "json_enforced_on_every_call", "same_model_digest_b0_b1", "--revision", "SERVER_CMD",
+            "uv venv --python 3.12", "vllm_version", "uv pip freeze", "vllm_env_torch",
+        ):
+            self.assertIn(needle, source)
+
+    def test_never_touches_the_test_split_or_hardcodes_secrets(self) -> None:
+        source = code_of(NOTEBOOK_01)
+        self.assertIn("SMOKE_CONFIGS = ['b0', 'b1']", source)
+        self.assertIn("SMOKE_SPLIT, SMOKE_RUNS = 'dev', 3", source)
+        self.assertNotRegex(source, r"--split\s+test")
+        self.assertNotRegex(source.lower(), r"(api[_-]?key|token|password)\s*=\s*['\"][^'\"]{8,}")
+        self.assertNotIn("hf_", source.split("MODEL_REV")[0])
+
+    def test_notebook_commands_are_accepted_by_the_real_cli_parser(self) -> None:
+        from siram.cli import build_parser
+
+        parser = build_parser()
+        args = parser.parse_args(shlex.split(
+            "generate --config b1 --split dev --runs 3 --backend openai --api-base http://localhost:8000/v1 "
+            "--model qwen3-1.7b --benchmark-dir /content/work/benchmark_v1_1 --results-dir /content/work/results/phase3_smoke "
+            "--num-ctx 12288 --tokenizer Qwen/Qwen3-1.7B --tokenizer-download --strict-context --no-progress"
+        ))
+        self.assertEqual((args.backend, args.num_ctx, args.tokenizer_download, args.strict_context), ("openai", 12288, True, True))
+        args = parser.parse_args(shlex.split(
+            "generate --config b0 --split dev --runs 3 --backend ollama --ollama-host http://127.0.0.1:11435 --model qwen3-1.7b"
+        ))
+        self.assertEqual((args.backend, args.ollama_host), ("ollama", "http://127.0.0.1:11435"))
+        parser.parse_args(shlex.split(
+            "eval-answer --results-dir /x --benchmark-dir /y --configs b0 b1 --output-dir /x/report"
+        ))
+        # sumber notebook memakai persis flag ini
+        source = code_of(NOTEBOOK_01)
+        for flag in ("--backend openai", "--backend ollama --ollama-host", "eval-answer --results-dir"):
+            self.assertIn(flag, source)
+
+    def test_peft_fallback_script_accepts_the_flags_the_notebook_uses(self) -> None:
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "b5" / "serve.py"), "--help"], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for flag in ("--no-4bit", "--revision", "--base-only", "--model-name", "--port", "--config"):
+            self.assertIn(flag, result.stdout)
+            self.assertIn(flag, code_of(NOTEBOOK_01))
+
+
+class PackScriptTest(unittest.TestCase):
+    def test_zip_contains_everything_the_notebooks_need(self) -> None:
+        spec = importlib.util.spec_from_file_location("pack_colab_inputs", ROOT / "scripts" / "pack_colab_inputs.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        try:
+            names = {p.relative_to(ROOT).as_posix() for p in module.tracked_and_new_files()}
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            self.skipTest("git tidak tersedia atau bukan repositori git")
+        required = {
+            "src/siram/generation/tokens.py", "src/siram/generation/client.py", "src/siram/generation/fewshot_v1.json",
+            "src/siram/retrieval/taxonomy_v1_1.json", "scripts/b5/serve.py", "scripts/measure_prompt_tokens.py",
+            "configs/b5/serve.yaml", "prompts/registry.yaml", "pyproject.toml",
+        }
+        self.assertEqual(sorted(required - names), [])
+        self.assertFalse([n for n in names if n.startswith("data/") or n.endswith(".pyc") or "__pycache__" in n])
+        self.assertFalse([n for n in names if n.startswith("tests/")])

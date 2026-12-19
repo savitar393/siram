@@ -22,3 +22,6 @@ ollama_data/
 qdrant_data/
 models/
 data/private/
+qdrant_data*/
+data/processed_*/
+data/embeddings_*/

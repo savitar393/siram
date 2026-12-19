@@ -140,7 +140,7 @@ class B5ServeConfig:
     top_p: float = 0.95
     top_k: int = 20
     repetition_penalty: float = 1.0
-    num_ctx: int = 8192
+    num_ctx: int = 12288  # selaras DEFAULT_NUM_CTX (prompt B2 sampai ±10 rb token)
     load_in_4bit: bool = True
     compute_dtype: str = "bf16"
 

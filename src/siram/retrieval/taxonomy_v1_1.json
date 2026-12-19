@@ -1,0 +1,922 @@
+{
+  "fakultas": [
+    {
+      "kode": "FAPERTA",
+      "nama": "FAKULTAS PERTANIAN"
+    },
+    {
+      "kode": "FATISDA",
+      "nama": "FAKULTAS TEKNOLOGI INFORMASI DAN SAINS DATA"
+    },
+    {
+      "kode": "FEB",
+      "nama": "FAKULTAS EKONOMI DAN BISNIS"
+    },
+    {
+      "kode": "FH",
+      "nama": "FAKULTAS HUKUM"
+    },
+    {
+      "kode": "FIB",
+      "nama": "FAKULTAS ILMU BUDAYA"
+    },
+    {
+      "kode": "FK",
+      "nama": "FAKULTAS KEDOKTERAN"
+    },
+    {
+      "kode": "FKIP",
+      "nama": "FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN"
+    },
+    {
+      "kode": "FMIPA",
+      "nama": "FAKULTAS MATEMATIKA DAN ILMU PENGETAHUAN ALAM"
+    },
+    {
+      "kode": "FSRD",
+      "nama": "FAKULTAS SENI RUPA DAN DESAIN"
+    },
+    {
+      "kode": "FT",
+      "nama": "FAKULTAS TEKNIK"
+    },
+    {
+      "kode": "SV",
+      "nama": "SEKOLAH VOKASI"
+    }
+  ],
+  "jenjang": [
+    "D3",
+    "D4",
+    "Profesi",
+    "S1",
+    "S2",
+    "S3",
+    "Sp1",
+    "Sp2"
+  ],
+  "prodi": [
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Agribisnis"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Agroteknologi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Ilmu Tanah"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Ilmu Teknologi Pangan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Pengelolaan Hutan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Penyuluhan dan Komunikasi Pertanian"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Peternakan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FAPERTA",
+      "prodi": "Proteksi Tanaman"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FATISDA",
+      "prodi": "Informatika"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FATISDA",
+      "prodi": "Informatika (PSDKU)"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FATISDA",
+      "prodi": "Sains Data"
+    },
+    {
+      "jenjang": [
+        "S1",
+        "S2"
+      ],
+      "kode_fakultas": "FEB",
+      "prodi": "Akuntansi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FEB",
+      "prodi": "Ekonomi Pembangunan"
+    },
+    {
+      "jenjang": [
+        "S2"
+      ],
+      "kode_fakultas": "FEB",
+      "prodi": "Ekonomi dan Studi Pembangunan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FEB",
+      "prodi": "Manajemen"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FH",
+      "prodi": "Ilmu Hukum"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FIB",
+      "prodi": "Bahas Mandarin dan Kebudayaan Tiongkok"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FIB",
+      "prodi": "Ilmu Sejarah"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FIB",
+      "prodi": "Sastra Arab"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FIB",
+      "prodi": "Sastra Daerah"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FIB",
+      "prodi": "Sastra Indonesia"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FIB",
+      "prodi": "Sastra Inggris"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Anestesiologi dan Terapi Intensif"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Bedah Toraks Kardiak dan Vaskuler"
+    },
+    {
+      "jenjang": [
+        "S2"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Biomedis"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Bedah"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Gizi Klinik"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Kebidanan dan Penyakit Kandungan"
+    },
+    {
+      "jenjang": [
+        "Sp1",
+        "Sp2"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Kesehatan Anak"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Kesehatan Kulit dan Kelamin"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Kesehatan Mata"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Kesehatan Telinga Hidung Tenggorok Bedah Kepala dan Leher"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Patologi Klinik"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Penyakit Dalam"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Penyakit Paru"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Ilmu Penyakit Saraf"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Jantung dan Pembuluh Darah"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Kebidanan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Kedokteran"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Kedokteran Fisik dan Rehabilitasi"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Kedokteran Keluarga Layanan Primer"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Orthopaedi dan Traumatologi"
+    },
+    {
+      "jenjang": [
+        "Profesi"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Pendidikan Profesi Bidan"
+    },
+    {
+      "jenjang": [
+        "Profesi"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Profesi Dokter"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Psikiatri"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Psikologi"
+    },
+    {
+      "jenjang": [
+        "Sp1"
+      ],
+      "kode_fakultas": "FK",
+      "prodi": "Radiologi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Bimbingan dan Konseling"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Administrasi Perkantoran"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Akuntansi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Bahasa Inggris"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Bahasa Jawa"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Bahasa dan Sastra Indonesia"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Biologi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Ekonomi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Fisika"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Geografi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Guru Pendidikan Anak Usia Dini"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Guru Sekolah Dasar"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Guru Sekolah Dasar Kampus Kabupaten Kebumen"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Ilmu Pengetahuan Alam"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Jasmani Kesehatan dan Rekreasi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Kepelatihan Olahraga"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Kimia"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Luar Biasa"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Matematika"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Pancasila dan Kewarganegaraan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Sejarah"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Seni Rupa"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Sosiologi Antropologi"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Teknik Bangunan"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Teknik Informatika Komputer"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FKIP",
+      "prodi": "Pendidikan Teknik Mesin"
+    },
+    {
+      "jenjang": [
+        "S1",
+        "S3"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Biologi"
+    },
+    {
+      "jenjang": [
+        "S2"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Biosain"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Farmasi"
+    },
+    {
+      "jenjang": [
+        "S1",
+        "S3"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Fisika"
+    },
+    {
+      "jenjang": [
+        "S2"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Ilmu Fisika"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Ilmu Lingkungan"
+    },
+    {
+      "jenjang": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Kimia"
+    },
+    {
+      "jenjang": [
+        "S1",
+        "S2"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Matematika"
+    },
+    {
+      "jenjang": [
+        "Profesi"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Profesi Apoteker"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FMIPA",
+      "prodi": "Statistika"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FSRD",
+      "prodi": "Desain Interior"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FSRD",
+      "prodi": "Desain Komunikasi Visual"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FSRD",
+      "prodi": "Desain Mode"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FSRD",
+      "prodi": "Kriya Seni"
+    },
+    {
+      "jenjang": [
+        "S2"
+      ],
+      "kode_fakultas": "FSRD",
+      "prodi": "Seni Rupa"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FSRD",
+      "prodi": "Seni Rupa Murni"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Arsitektur"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Perencanaan Wilayah dan Kota"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Teknik Elektro"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Teknik Industri"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Teknik Kimia"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Teknik Mesin"
+    },
+    {
+      "jenjang": [
+        "S1"
+      ],
+      "kode_fakultas": "FT",
+      "prodi": "Teknik Sipil"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Agribisnis"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Akuntansi"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Akuntansi Kampus Kab Madiun"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Akuntansi Perpajakan"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Bahasa Inggris"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Budi Daya Ternak"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Demografi dan Pencatatan Sipil"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Desain Komunikasi Visual"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Farmasi"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Kebidanan"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Keperawatan Anestesiologi"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Keselamatan dan Kesehatan Kerja"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Komunikasi Terapan"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Manajemen Administrasi"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Manajemen Bisnis"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Manajemen Perdagangan"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Pemasaran Digital"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Perbankan dan Keuangan Digital"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Perpajakan"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Perpustakaan"
+    },
+    {
+      "jenjang": [
+        "D4"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Produksi Media Digital"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Teknik Informatika"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Teknik Kimia"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Teknik Sipil"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Teknologi Hasil Pertanian"
+    },
+    {
+      "jenjang": [
+        "D3"
+      ],
+      "kode_fakultas": "SV",
+      "prodi": "Usaha Perjalanan Wisata"
+    }
+  ],
+  "version": 1
+}

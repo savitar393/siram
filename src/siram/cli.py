@@ -47,6 +47,7 @@ from siram.ingestion.corpus import (
     save_source_register,
 )
 from siram.ingestion.scanner import scan_dataset_directory, select_stratified_sample
+from siram.generation.config import DEFAULT_MAX_CHARS_PER_PARENT, DEFAULT_MAX_CHARS_PER_PASSAGE, DEFAULT_NUM_CTX
 from siram.io_utils import compute_file_sha256, directory_size_mb, file_size_mb, read_json, write_json
 from siram.retrieval.api import RPSRetrieverAPI
 from siram.retrieval.chunking import (
@@ -490,11 +491,11 @@ def cmd_index_status(args: argparse.Namespace) -> int:
 
 
 def cmd_eval_retrieval(args: argparse.Namespace) -> int:
-    """Evaluasi retrieval (dense/BM25/hybrid/rerank) pada qrels passage-level."""
-    import math
-
+    """Evaluasi retrieval (dense/BM25/hybrid/rerank) dengan metrik tunggal `eval.ir_metrics`."""
     from siram.io_utils import read_jsonl
-    from siram.retrieval.api import RPSRetrieverAPI, restrict_filters_to_query
+    from siram.retrieval.api import RPSRetrieverAPI
+    from siram.eval import ir_metrics
+    from siram.retrieval.query_filters import resolve_query_filters
     from siram.retrieval.dense import QdrantDenseRetriever
     from siram.retrieval.embedder import Embedder
     from siram.retrieval.reranker import CrossEncoderReranker
@@ -517,15 +518,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         return 1
 
     queries = read_jsonl(split_file)
-    qrels_by_query: Dict[str, Dict[tuple, int]] = {}
-    for row in read_jsonl(qrels_path):
-        level = int(row.get("relevance_level") or 0)
-        if level <= 0:
-            continue
-        key = (str(row.get("doc_id", "")), str(row.get("section", "")))
-        qrels_by_query.setdefault(str(row.get("query_id")), {})[key] = max(
-            level, qrels_by_query.get(str(row.get("query_id")), {}).get(key, 0)
-        )
+    qrels = ir_metrics.load_qrels(qrels_path)
 
     chunks = load_chunks(chunks_path)
     from siram.retrieval.embedder import EmbedderError
@@ -550,65 +543,34 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
     reranker = CrossEncoderReranker(cfg.reranker_model_name) if args.mode == "hybrid_rerank" else None
     api = RPSRetrieverAPI(dense_retriever=dense, bm25_retriever=bm25, reranker=reranker)
 
-    usable = [q for q in queries if str(q.get("query_id")) in qrels_by_query]
-    if not args.include_unanswerable:
-        usable = [q for q in usable if str(q.get("answerability", "")).lower() == "answerable"]
+    # Query unanswerable dan query tanpa dokumen relevan tidak dinilai (P13).
+    usable = [
+        q for q in queries if (qrels.get(str(q.get("query_id"))) or ir_metrics.QueryQrels("", False)).scored
+    ]
+    n_skipped = len(queries) - len(usable)
     if not usable:
         print("[ERROR] Tidak ada query answerable pada split ini yang memiliki qrel relevance>=1.")
         return 1
 
-    def passage_key(hit: Dict[str, Any]) -> tuple:
-        meta = hit.get("metadata") or {}
-        return (str(meta.get("doc_id", hit.get("doc_id", ""))), str(meta.get("section", "")))
-
     per_query: List[Dict[str, Any]] = []
     for record in usable:
         query_id = str(record.get("query_id"))
-        relevant = qrels_by_query[query_id]
-        raw_filters = record.get("filters") or None
-        filters = (
-            None
-            if args.no_query_filters
-            else restrict_filters_to_query(raw_filters, str(record.get("query", "")))
-        )
+        query_text = str(record.get("query", ""))
+        filters = resolve_query_filters(query_text, enabled=not args.no_query_filters)
         hits = api.search(
-            query=str(record.get("query", "")),
-            top_k=args.top_k,
+            query=query_text,
+            top_k=args.depth,
             mode=args.mode,
             filters=filters,
-            candidate_k=args.candidate_k,
+            candidate_k=max(args.candidate_k, args.depth),
             rrf_k=args.rrf_k,
             dedup_by_doc=False,
         )
-        ranked = [passage_key(hit) for hit in hits]
-        top5 = ranked[:5]
-        top10 = ranked[:10]
-        recall5 = len({k for k in top5 if k in relevant}) / len(relevant)
-        recall10 = len({k for k in top10 if k in relevant}) / len(relevant)
-        mrr = 0.0
-        for rank_idx, key in enumerate(ranked[:10], start=1):
-            if key in relevant:
-                mrr = 1.0 / rank_idx
-                break
-        dcg = sum(
-            relevant[key] / math.log2(rank_idx + 1)
-            for rank_idx, key in enumerate(ranked[:10], start=1)
-            if key in relevant
-        )
-        ideal_gains = sorted(relevant.values(), reverse=True)[:10]
-        idcg = sum(gain / math.log2(idx + 2) for idx, gain in enumerate(ideal_gains))
-        per_query.append(
-            {
-                "query_id": query_id,
-                "recall@5": recall5,
-                "recall@10": recall10,
-                "mrr@10": mrr,
-                "ndcg@10": (dcg / idcg) if idcg > 0 else 0.0,
-            }
-        )
-
-    def mean(key: str) -> float:
-        return round(sum(row[key] for row in per_query) / len(per_query), 4) if per_query else 0.0
+        scores = ir_metrics.evaluate_query(hits, qrels[query_id])
+        assert scores is not None
+        scores["slice"] = record.get("slice", "")
+        scores["filters_used"] = filters or {}
+        per_query.append(scores)
 
     summary = {
         "mode": args.mode,
@@ -616,24 +578,29 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         "collection": collection,
         "split": args.split,
         "n_queries": len(per_query),
+        "n_skipped_unanswerable": n_skipped,
         "use_query_filters": not args.no_query_filters,
-        "answerable_only": not args.include_unanswerable,
-        "recall@5": mean("recall@5"),
-        "recall@10": mean("recall@10"),
-        "mrr@10": mean("mrr@10"),
-        "ndcg@10": mean("ndcg@10"),
+        "depth_chunks": args.depth,
+        "metric_version": "ir_metrics_v1",
+        **ir_metrics.summarize(per_query),
     }
+    by_slice = {}
+    for slice_name in sorted({str(r["slice"]) for r in per_query if r["slice"]}):
+        rows = [r for r in per_query if r["slice"] == slice_name]
+        by_slice[slice_name] = {"n_queries": len(rows), **ir_metrics.summarize(rows)}
     out_path = Path(args.output) if args.output else Path("results") / f"retrieval_{args.strategy}_{args.mode}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    write_json({"summary": summary, "per_query": per_query}, out_path)
+    write_json({"summary": summary, "by_slice": by_slice, "per_query": per_query}, out_path)
 
     print("=== Evaluasi Retrieval ===")
     print(f"  mode={summary['mode']} | strategi={summary['strategy']} | collection={collection} | split={args.split}")
     print(f"  query dinilai: {summary['n_queries']}")
     print(
-        f"  Recall@5={summary['recall@5']:.4f} | Recall@10={summary['recall@10']:.4f} | "
-        f"MRR@10={summary['mrr@10']:.4f} | nDCG@10={summary['ndcg@10']:.4f}"
+        f"  Recall@5={summary['Recall@5']:.4f} | Recall@10={summary['Recall@10']:.4f} | "
+        f"MRR@10={summary['MRR@10']:.4f} | nDCG@10={summary['nDCG@10']:.4f} | "
+        f"Passage_Recall@10={summary['Passage_Recall@10']:.4f}"
     )
+    print(f"  dilewati (unanswerable/tanpa qrels): {n_skipped}")
     print(f"  Detail: {out_path}")
     return 0
 
@@ -651,19 +618,45 @@ def cmd_generate(args: argparse.Namespace) -> int:
         resolve_config_name,
         run_generation,
     )
+    from siram.generation.config import resolve_retrieval_preset
 
     try:
         config_name = resolve_config_name(args.config)
     except ValueError as exc:
         print(f"[ERROR] {exc}")
         return 1
-    retrieval_mode = args.retrieval_mode or (
-        "hybrid_rerank" if config_name in ("b3", "b4", "b5") else "dense"
-    )
+    requested_filters: Optional[bool] = None
+    if args.no_query_filters:
+        requested_filters = False
+    elif args.query_filters is not None:
+        requested_filters = args.query_filters == "on"
+    try:
+        preset = resolve_retrieval_preset(
+            config_name,
+            mode=args.retrieval_mode,
+            strategy=args.strategy,
+            use_query_filters=requested_filters,
+            allow_override=args.allow_preset_override,
+        )
+    except ValueError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    if preset is not None:
+        retrieval_mode = preset["mode"]
+        retrieval_strategy = preset["strategy"]
+        use_filters = preset["use_query_filters"]
+    else:  # b0/b1: tanpa retrieval; nilai ini tidak dipakai
+        retrieval_mode = args.retrieval_mode or "dense"
+        retrieval_strategy = args.strategy or "fixed_large"
+        use_filters = requested_filters if requested_filters is not None else False
 
     config = GenerationConfig(
         model=args.model,
         host=args.ollama_host,
+        backend=args.backend,
+        api_base=args.api_base,
+        guided_json=args.guided_json,
+        strict_context=args.strict_context,
         request_timeout_s=args.timeout,
         keep_alive=args.keep_alive,
         think=args.think,
@@ -685,13 +678,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
         reranker_model_name=args.reranker_model,
         retrieval=RetrievalConfig(
             mode=retrieval_mode,
-            strategy=args.strategy,
+            strategy=retrieval_strategy,
             collection=args.collection,
             qdrant_url=args.qdrant_url,
             top_k=args.context_top_k,
             candidate_k=args.candidate_k,
             max_chars_per_passage=args.max_chars_per_passage,
-            use_query_filters=not args.no_query_filters,
+            max_chars_per_parent=args.max_chars_per_parent,
+            use_query_filters=use_filters,
             rrf_k=args.rrf_k,
         ),
         adaptive=AdaptiveConfig(
@@ -704,6 +698,20 @@ def cmd_generate(args: argparse.Namespace) -> int:
             use_verifier=not args.no_verifier,
         ),
     )
+    from siram.generation.tokens import TokenizerUnavailable, resolve_token_counter
+
+    try:
+        token_counter = resolve_token_counter(args.tokenizer, allow_download=args.tokenizer_download)
+    except TokenizerUnavailable as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    if token_counter is None:
+        print("[PERINGATAN] Tokenizer tidak tersedia: context_tokens tidak dicatat dan pra-pemeriksaan konteks mati.")
+        if args.strict_context:
+            print("[ERROR] --strict-context membutuhkan tokenizer (--tokenizer <nama>|approx).")
+            return 1
+    elif not token_counter.exact:
+        print("[PERINGATAN] Penghitung token hanya perkiraan; jangan dipakai untuk run resmi.")
     try:
         summaries = run_generation(
             config_name=args.config,
@@ -716,6 +724,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
             fewshot_seed=args.fewshot_seed,
             base_seed=args.seed,
             show_progress=not args.no_progress,
+            retrieval_preset=preset,
+            token_counter=token_counter,
         )
     except (FileNotFoundError, FewShotLeakageError, GenerationError, RagError, ValueError) as exc:
         print(f"[ERROR] {exc}")
@@ -760,9 +770,11 @@ def cmd_eval_answer(args: argparse.Namespace) -> int:
             return f"{value:.3f}" if isinstance(value, (int, float)) else "—"
         print(
             f"- {config.upper()} ({info['n_runs']} run, split={info['split']}): "
-            f"EM={_mean('correctness.exact_match')} | F1={_mean('correctness.token_f1')} | "
-            f"abstain_recall={_mean('abstain.abstain_recall_unanswerable')} | "
-            f"false_confident={_mean('abstain.false_confident_rate')}"
+            f"Answerable_F1={_mean('headline.Answerable_Token_F1')} | "
+            f"Composite={_mean('headline.Composite_Task_Score')} | "
+            f"abstain_recall={_mean('headline.Abstain_Recall')} | "
+            f"false_confident={_mean('headline.False_Confident_Rate')} | "
+            f"temporal={_mean('headline.Temporal_Accuracy')}"
         )
     print(f"\nLaporan: {report.get('output_dir')}")
     return 0
@@ -1105,15 +1117,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_eret.add_argument("--strategy", type=str, default="section_aware")
     p_eret.add_argument("--collection", type=str, default=None)
     p_eret.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
-    p_eret.add_argument("--processed-dir", type=str, default="data/processed")
-    p_eret.add_argument("--benchmark-dir", type=str, default="data/benchmark")
+    p_eret.add_argument("--processed-dir", type=str, default="data/processed_v1_1")
+    p_eret.add_argument("--benchmark-dir", type=str, default="data/benchmark_v1_1")
     p_eret.add_argument("--split", type=str, default="dev", choices=["train", "dev", "test", "all"])
     p_eret.add_argument("--mode", type=str, choices=["bm25", "dense", "hybrid_rrf", "hybrid_rerank"], default="dense")
     p_eret.add_argument("--top-k", type=int, default=10)
     p_eret.add_argument("--candidate-k", type=int, default=30)
     p_eret.add_argument("--rrf-k", type=int, default=60)
     p_eret.add_argument("--no-query-filters", action="store_true", help="Matikan metadata filter (untuk ablation A2)")
-    p_eret.add_argument("--include-unanswerable", action="store_true", help="Ikut nilai query unanswerable (default: hanya answerable)")
+    p_eret.add_argument("--depth", type=int, default=50, help="Kedalaman chunk sebelum dedup per dokumen (sama untuk semua strategi)")
     p_eret.add_argument("--batch-size", type=int, default=32)
     p_eret.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
     p_eret.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
@@ -1121,16 +1133,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_eret.set_defaults(func=cmd_eval_retrieval)
 
     p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0-B5 pada split benchmark terkunci")
-    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, b3, b4, atau b5")
+    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, b3a, b3, b4, atau b5")
     p_gen.add_argument("--split", type=str, default="test", choices=["train", "dev", "test", "all"])
     p_gen.add_argument("--runs", type=int, default=3)
     p_gen.add_argument("--limit", type=int, default=None)
     p_gen.add_argument("--resume", action="store_true")
-    p_gen.add_argument("--benchmark-dir", type=str, default="data/benchmark")
+    p_gen.add_argument("--benchmark-dir", type=str, default="data/benchmark_v1_1")
     p_gen.add_argument("--results-dir", type=str, default="results")
-    p_gen.add_argument("--processed-dir", type=str, default="data/processed")
+    p_gen.add_argument("--processed-dir", type=str, default="data/processed_v1_1")
     p_gen.add_argument("--model", type=str, default=DEFAULT_GENERATION_MODEL)
-    p_gen.add_argument("--ollama-host", type=str, default=DEFAULT_OLLAMA_HOST)
+    p_gen.add_argument("--ollama-host", type=str, default=DEFAULT_OLLAMA_HOST, help="Host Ollama atau server PEFT lokal (backend ollama)")
+    p_gen.add_argument("--backend", type=str, choices=["ollama", "openai"], default="ollama", help="ollama = Ollama/server PEFT lokal; openai = vLLM atau server kompatibel-OpenAI (Colab)")
+    p_gen.add_argument("--api-base", type=str, default="http://localhost:8000/v1", help="URL dasar /v1 untuk backend openai (kunci API lewat env SIRAM_API_KEY)")
+    p_gen.add_argument("--guided-json", action="store_true", help="Decoding terpandu skema JSON kontrak (backend openai). Jangan dipakai saat mengukur valid-JSON (ADR-01)")
+    p_gen.add_argument("--tokenizer", type=str, default="auto", help="auto | none | approx | nama/path tokenizer HF (untuk context_tokens dan pra-pemeriksaan konteks)")
+    p_gen.add_argument("--tokenizer-download", action="store_true", help="Izinkan mengunduh tokenizer dari Hugging Face bila belum ada di cache (mis. di Colab)")
+    p_gen.add_argument("--strict-context", action="store_true", help="Hentikan run bila prompt + jatah keluaran melebihi konteks (disarankan untuk run resmi; butuh tokenizer)")
     p_gen.add_argument("--timeout", type=float, default=180.0)
     p_gen.add_argument("--keep-alive", type=str, default="30m")
     p_gen.add_argument("--think", action="store_true", help="Aktifkan mode thinking (default: nonaktif)")
@@ -1140,21 +1158,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--top-p", type=float, default=0.95)
     p_gen.add_argument("--top-k", type=int, default=20, help="top_k sampling (bukan jumlah passage)")
     p_gen.add_argument("--repeat-penalty", type=float, default=1.0)
-    p_gen.add_argument("--num-ctx", type=int, default=8192)
+    p_gen.add_argument("--num-ctx", type=int, default=DEFAULT_NUM_CTX, help="Batas konteks (prompt + keluaran); juga dipakai pengaman. vLLM: samakan dengan --max-model-len")
     p_gen.add_argument("--num-predict", type=int, default=768)
     p_gen.add_argument("--seed", type=int, default=42)
     p_gen.add_argument("--fewshot-k", type=int, default=6)
     p_gen.add_argument("--fewshot-seed", type=int, default=42)
     # Parameter retrieval (dipakai konfigurasi RAG seperti b2/b3)
-    p_gen.add_argument("--retrieval-mode", type=str, choices=["dense", "bm25", "hybrid_rrf", "hybrid_rerank"], default=None, help="Default: dense, kecuali b3=hybrid_rerank")
-    p_gen.add_argument("--strategy", type=str, default="section_aware", help="Strategi chunking untuk retrieval")
+    p_gen.add_argument("--retrieval-mode", type=str, choices=["dense", "bm25", "hybrid_rrf", "hybrid_rerank"], default=None, help="Default dari preset resmi: b2=dense, b3a/b3/b4/b5=hybrid_rerank")
+    p_gen.add_argument("--strategy", type=str, default=None, help="Strategi chunking. Default preset: b2/b3a=fixed_large; b3/b4/b5 WAJIB diisi (pemenang A1)")
+    p_gen.add_argument("--allow-preset-override", action="store_true", help="Izinkan menyimpang dari preset resmi (hanya ablasi/tuning di dev; dicatat di manifest)")
+    p_gen.add_argument("--query-filters", type=str, choices=["on", "off"], default=None, help="Filter metadata query-side; default dari preset (b2=off, b3a/b3/b4/b5=on)")
     p_gen.add_argument("--collection", type=str, default=None, help="Nama koleksi Qdrant (default: siram_{strategi}_{model}_{dim})")
     p_gen.add_argument("--qdrant-url", type=str, default=DEFAULT_QDRANT_URL)
     p_gen.add_argument("--context-top-k", type=int, default=5, help="Jumlah passage yang dimasukkan ke prompt")
     p_gen.add_argument("--candidate-k", type=int, default=30)
     p_gen.add_argument("--rrf-k", type=int, default=60, help="Konstanta RRF untuk fusion BM25+dense")
-    p_gen.add_argument("--no-query-filters", action="store_true", help="Jangan pakai metadata filter (baseline B2 non-filter)")
-    p_gen.add_argument("--max-chars-per-passage", type=int, default=1200)
+    p_gen.add_argument("--no-query-filters", action="store_true", help="Sama dengan --query-filters off")
+    p_gen.add_argument("--max-chars-per-passage", type=int, default=DEFAULT_MAX_CHARS_PER_PASSAGE, help="Batas karakter per passage (default menutup 99%% chunk)")
+    p_gen.add_argument("--max-chars-per-parent", type=int, default=DEFAULT_MAX_CHARS_PER_PARENT, help="Batas karakter teks parent yang diekspansi (hierarchical)")
     # B4 adaptive RAG
     p_gen.add_argument(
         "--planner",
@@ -1204,7 +1225,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_eans = sub.add_parser("eval-answer", help="Hitung metrik jawaban B0/B1 + variance dan tulis laporan")
     p_eans.add_argument("--results-dir", type=str, default="results")
-    p_eans.add_argument("--benchmark-dir", type=str, default="data/benchmark")
+    p_eans.add_argument("--benchmark-dir", type=str, default="data/benchmark_v1_1")
     p_eans.add_argument("--configs", nargs="+", default=["b0", "b1"])
     p_eans.add_argument("--output-dir", type=str, default=None)
     p_eans.set_defaults(func=cmd_eval_answer)

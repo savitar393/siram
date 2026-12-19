@@ -1,0 +1,318 @@
+{
+  "name": "fewshot_v1",
+  "source_split": "train",
+  "benchmark_version": "1.1",
+  "built_by": "scripts/build_fewshot_v1.py",
+  "notes": "Satu contoh per slice (easy, multi_hop, temporal_conflict, unanswerable). Passage dari chunk fixed_large asli (header Versi/Efektif ikut). Dokumen contoh tidak beririsan dengan dokumen relevan dev/test; distraktor tidak ada di qrels split mana pun.",
+  "examples": [
+    {
+      "example_id": "fs1_easy_Q013",
+      "source_query_id": "Q013",
+      "slice": "easy",
+      "answerability": "answerable",
+      "query": "Apa capaian pembelajaran (CPL/CPMK) utama dan materi pokok pada mata kuliah Teori Game di S1 Informatika (FATISDA)?",
+      "passages": [
+        {
+          "marker": "S1",
+          "role": "relevant",
+          "chunk_id": "fatisda_s1_informatika_12013130327__fixed_large__000",
+          "doc_id": "fatisda_s1_informatika_12013130327",
+          "section": "full_core",
+          "kode_mk": "12013130327",
+          "nama_mk": "Teori Game",
+          "prodi": "Informatika",
+          "score": 0.912,
+          "header": "[Fakultas: FATISDA - FAKULTAS TEKNOLOGI INFORMASI DAN SAINS DATA | Prodi: S1 Informatika | Kode MK: 12013130327 | Mata Kuliah: Teori Game | Semester: 5 | SKS: 3 | Versi: 2025-v2 | Efektif: 2025-08-01 | Seksi: full_core]",
+          "excerpts": [
+            "Capaian Pembelajaran Lulusan (CPL) / Learning Outcome (LO) yang dibebankan pada Mata Kuliah Kode CPL/LO Unsur CPL/LO 3 : CPLO3-Mampu menguasai dasar-dasar pengetahuan dan konsep-konsep teoritis bidang informatika, yang meliputi matematika, logika, algoritma, komputasi, struktur data, pemrograman, sistem komputer dan jaringan, pengolahan data, perangkat lunak, kecerdasan buatan, teori bahasa dan Automata, Statistika, dan analisis numerik. Capaian Pembelajaran Mata Kuliah (CPMK) : Bahan kajian (Subject Matters) : Teori Permainan Non-Kooperatif : Teori Permainan Kooperatif : Generative Adversarial Networks (GAN) : SHapley Additive exPlanations (SHAP)"
+          ],
+          "text": "[Fakultas: FATISDA - FAKULTAS TEKNOLOGI INFORMASI DAN SAINS DATA | Prodi: S1 Informatika | Kode MK: 12013130327 | Mata Kuliah: Teori Game | Semester: 5 | SKS: 3 | Versi: 2025-v2 | Efektif: 2025-08-01 | Seksi: full_core] Capaian Pembelajaran Lulusan (CPL) / Learning Outcome (LO) yang dibebankan pada Mata Kuliah Kode CPL/LO Unsur CPL/LO 3 : CPLO3-Mampu menguasai dasar-dasar pengetahuan dan konsep-konsep teoritis bidang informatika, yang meliputi matematika, logika, algoritma, komputasi, struktur data, pemrograman, sistem komputer dan jaringan, pengolahan data, perangkat lunak, kecerdasan buatan, teori bahasa dan Automata, Statistika, dan analisis numerik. Capaian Pembelajaran Mata Kuliah (CPMK) : Bahan kajian (Subject Matters) : Teori Permainan Non-Kooperatif : Teori Permainan Kooperatif : Generative Adversarial Networks (GAN) : SHapley Additive exPlanations (SHAP)",
+          "source_chunk_sha256": "58870cb6355a3d611391d5f34d3e653637cb51e616c4cdf2777bbf1e531d1345"
+        },
+        {
+          "marker": "S2",
+          "role": "distractor",
+          "chunk_id": "fkip_s1_pendidikan_teknik_informatika_komputer_02143252006__fixed_large__000",
+          "doc_id": "fkip_s1_pendidikan_teknik_informatika_komputer_02143252006",
+          "section": "full_core",
+          "kode_mk": "02143252006",
+          "nama_mk": "Pemrograman Game 2D",
+          "prodi": "Pendidikan Teknik Informatika Komputer",
+          "score": 0.534,
+          "header": "[Fakultas: FKIP - FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN | Prodi: S1 Pendidikan Teknik Informatika Komputer | Kode MK: 02143252006 | Mata Kuliah: Pemrograman Game 2D | Semester: 6 | SKS: 2 | Versi: 2023-v0 | Efektif: 2023-02-01 | Seksi: full_core]",
+          "excerpts": [
+            "RENCANA PEMBELAJARAN SEMESTER (RPS) PROGRAM STUDI PENDIDIKAN TEKNIK INFORMATIKA DAN KOMPUTER FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN UNIVERSITAS SEBELAS MARET Identitas Mata Kuliah Identitas dan Validasi"
+          ],
+          "text": "[Fakultas: FKIP - FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN | Prodi: S1 Pendidikan Teknik Informatika Komputer | Kode MK: 02143252006 | Mata Kuliah: Pemrograman Game 2D | Semester: 6 | SKS: 2 | Versi: 2023-v0 | Efektif: 2023-02-01 | Seksi: full_core] RENCANA PEMBELAJARAN SEMESTER (RPS) PROGRAM STUDI PENDIDIKAN TEKNIK INFORMATIKA DAN KOMPUTER FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN UNIVERSITAS SEBELAS MARET Identitas Mata Kuliah Identitas dan Validasi",
+          "source_chunk_sha256": "c62beea66319684c14630c7385499b32bce1ec31e4096eb94c6667473e0e7dfc"
+        }
+      ],
+      "output_rag": {
+        "answer": "CPL yang dibebankan adalah CPLO3, yaitu menguasai dasar-dasar pengetahuan dan konsep teoritis bidang informatika. Materi pokok Teori Game meliputi teori permainan non-kooperatif, teori permainan kooperatif, Generative Adversarial Networks (GAN), dan SHapley Additive exPlanations (SHAP); rincian CPMK tidak tercantum pada passage.",
+        "claims": [
+          "CPL yang dibebankan pada mata kuliah Teori Game adalah CPLO3 (menguasai dasar-dasar pengetahuan dan konsep teoritis bidang informatika)",
+          "Bahan kajian mencakup teori permainan non-kooperatif dan teori permainan kooperatif",
+          "Bahan kajian juga mencakup Generative Adversarial Networks (GAN) dan SHapley Additive exPlanations (SHAP)"
+        ],
+        "citations": [
+          {
+            "doc_id": "S1",
+            "section": "",
+            "quote": "CPLO3-Mampu menguasai dasar-dasar pengetahuan dan konsep-konsep teoritis bidang informatika"
+          },
+          {
+            "doc_id": "S1",
+            "section": "",
+            "quote": "Teori Permainan Non-Kooperatif : Teori Permainan Kooperatif : Generative Adversarial Networks (GAN)"
+          }
+        ],
+        "valid_time": "",
+        "verdict": "supported",
+        "abstain_reason": ""
+      },
+      "output_no_context": {
+        "answer": "CPL yang dibebankan adalah CPLO3, yaitu menguasai dasar-dasar pengetahuan dan konsep teoritis bidang informatika. Materi pokok Teori Game meliputi teori permainan non-kooperatif, teori permainan kooperatif, Generative Adversarial Networks (GAN), dan SHapley Additive exPlanations (SHAP).",
+        "claims": [
+          "CPL yang dibebankan pada mata kuliah Teori Game adalah CPLO3 (menguasai dasar-dasar pengetahuan dan konsep teoritis bidang informatika)",
+          "Bahan kajian mencakup teori permainan non-kooperatif dan teori permainan kooperatif",
+          "Bahan kajian juga mencakup Generative Adversarial Networks (GAN) dan SHapley Additive exPlanations (SHAP)"
+        ],
+        "citations": [],
+        "valid_time": "",
+        "verdict": "unknown",
+        "abstain_reason": ""
+      }
+    },
+    {
+      "example_id": "fs1_multi_hop_Q033",
+      "source_query_id": "Q033",
+      "slice": "multi_hop",
+      "answerability": "answerable",
+      "query": "Bandingkan fokus bahan kajian atau capaian pembelajaran mata kuliah HIDROPONIK antara prodi S1 Agroteknologi (FAPERTA) dan S1 Proteksi Tanaman (FAPERTA).",
+      "passages": [
+        {
+          "marker": "S1",
+          "role": "relevant",
+          "chunk_id": "faperta_s1_agroteknologi_07043243016__fixed_large__001",
+          "doc_id": "faperta_s1_agroteknologi_07043243016",
+          "section": "full_core",
+          "kode_mk": "07043243016",
+          "nama_mk": "HIDROPONIK",
+          "prodi": "Agroteknologi",
+          "score": 0.887,
+          "header": "[Fakultas: FAPERTA - FAKULTAS PERTANIAN | Prodi: S1 Agroteknologi | Kode MK: 07043243016 | Mata Kuliah: HIDROPONIK | Semester: 4 | SKS: 3 | Versi: 2026-v2 | Efektif: 2021-08-01 | Seksi: full_core]",
+          "excerpts": [
+            "Bahan kajian (Subject Matters) : Ilmu dan Teknologi Media Tanam : Nutrisi tanaman : Sistem hidroponik basis substrat padat, cair dan aeroponik"
+          ],
+          "text": "[Fakultas: FAPERTA - FAKULTAS PERTANIAN | Prodi: S1 Agroteknologi | Kode MK: 07043243016 | Mata Kuliah: HIDROPONIK | Semester: 4 | SKS: 3 | Versi: 2026-v2 | Efektif: 2021-08-01 | Seksi: full_core] Bahan kajian (Subject Matters) : Ilmu dan Teknologi Media Tanam : Nutrisi tanaman : Sistem hidroponik basis substrat padat, cair dan aeroponik",
+          "source_chunk_sha256": "85d14af7cbd1aea84f2d0f9865f4270183be136cd9707f9ff35f800df2ed0b66"
+        },
+        {
+          "marker": "S2",
+          "role": "relevant",
+          "chunk_id": "faperta_s1_proteksi_tanaman_07113220328__fixed_large__001",
+          "doc_id": "faperta_s1_proteksi_tanaman_07113220328",
+          "section": "full_core",
+          "kode_mk": "07113220328",
+          "nama_mk": "Hidroponik",
+          "prodi": "Proteksi Tanaman",
+          "score": 0.861,
+          "header": "[Fakultas: FAPERTA - FAKULTAS PERTANIAN | Prodi: S1 Proteksi Tanaman | Kode MK: 07113220328 | Mata Kuliah: Hidroponik | Semester: 4 | SKS: 3 | Versi: 2026-v0 | Efektif: 2026-02-01 | Seksi: full_core]",
+          "excerpts": [
+            "Bahan kajian (Subject Matters) : Dasar Ilmu Pertanian : Teknopreunership dan Inovasi Proteksi Tanaman : Penelitian dan Pengembangan Ilmu Proteksi Tanaman"
+          ],
+          "text": "[Fakultas: FAPERTA - FAKULTAS PERTANIAN | Prodi: S1 Proteksi Tanaman | Kode MK: 07113220328 | Mata Kuliah: Hidroponik | Semester: 4 | SKS: 3 | Versi: 2026-v0 | Efektif: 2026-02-01 | Seksi: full_core] Bahan kajian (Subject Matters) : Dasar Ilmu Pertanian : Teknopreunership dan Inovasi Proteksi Tanaman : Penelitian dan Pengembangan Ilmu Proteksi Tanaman",
+          "source_chunk_sha256": "d2246aae3f7e8bed3d218a9dcd681e93cc15f0fdae0ec0c23fefe1c4b294ebb1"
+        }
+      ],
+      "output_rag": {
+        "answer": "Hidroponik di kedua prodi sama-sama 3 SKS, tetapi bahan kajiannya berbeda: di Agroteknologi berfokus pada media tanam, nutrisi tanaman, dan sistem hidroponik substrat padat, cair, serta aeroponik, sedangkan di Proteksi Tanaman pada Dasar Ilmu Pertanian, Teknopreunership dan Inovasi Proteksi Tanaman, serta Penelitian dan Pengembangan Ilmu Proteksi Tanaman.",
+        "claims": [
+          "Bahan kajian Hidroponik di Agroteknologi adalah Ilmu dan Teknologi Media Tanam, Nutrisi tanaman, dan sistem hidroponik basis substrat padat, cair dan aeroponik",
+          "Bahan kajian Hidroponik di Proteksi Tanaman adalah Dasar Ilmu Pertanian, Teknopreunership dan Inovasi Proteksi Tanaman, serta Penelitian dan Pengembangan Ilmu Proteksi Tanaman"
+        ],
+        "citations": [
+          {
+            "doc_id": "S1",
+            "section": "",
+            "quote": "Ilmu dan Teknologi Media Tanam : Nutrisi tanaman : Sistem hidroponik basis substrat padat, cair dan aeroponik"
+          },
+          {
+            "doc_id": "S2",
+            "section": "",
+            "quote": "Dasar Ilmu Pertanian : Teknopreunership dan Inovasi Proteksi Tanaman : Penelitian dan Pengembangan Ilmu Proteksi Tanaman"
+          }
+        ],
+        "valid_time": "",
+        "verdict": "supported",
+        "abstain_reason": ""
+      },
+      "output_no_context": {
+        "answer": "Hidroponik di kedua prodi sama-sama 3 SKS, tetapi bahan kajiannya berbeda: di Agroteknologi berfokus pada media tanam, nutrisi tanaman, dan sistem hidroponik substrat padat, cair, serta aeroponik, sedangkan di Proteksi Tanaman pada Dasar Ilmu Pertanian, Teknopreunership dan Inovasi Proteksi Tanaman, serta Penelitian dan Pengembangan Ilmu Proteksi Tanaman.",
+        "claims": [
+          "Bahan kajian Hidroponik di Agroteknologi adalah Ilmu dan Teknologi Media Tanam, Nutrisi tanaman, dan sistem hidroponik basis substrat padat, cair dan aeroponik",
+          "Bahan kajian Hidroponik di Proteksi Tanaman adalah Dasar Ilmu Pertanian, Teknopreunership dan Inovasi Proteksi Tanaman, serta Penelitian dan Pengembangan Ilmu Proteksi Tanaman"
+        ],
+        "citations": [],
+        "valid_time": "",
+        "verdict": "unknown",
+        "abstain_reason": ""
+      }
+    },
+    {
+      "example_id": "fs1_temporal_Q073",
+      "source_query_id": "Q073",
+      "slice": "temporal_conflict",
+      "answerability": "answerable",
+      "query": "Apa versi perbaikan RPS dan tanggal efektif yang tercatat untuk mata kuliah PENGANTAR HUKUM INDONESIA di prodi D4 Demografi dan Pencatatan Sipil (SV), serta apa ringkasan materinya pada versi tersebut?",
+      "passages": [
+        {
+          "marker": "S1",
+          "role": "relevant",
+          "chunk_id": "sv_d4_demografi_dan_pencatatan_sipil_21023120309__fixed_large__000",
+          "doc_id": "sv_d4_demografi_dan_pencatatan_sipil_21023120309",
+          "section": "full_core",
+          "kode_mk": "21023120309",
+          "nama_mk": "PENGANTAR HUKUM INDONESIA",
+          "prodi": "Demografi dan Pencatatan Sipil",
+          "score": 0.934,
+          "header": "[Fakultas: SV - SEKOLAH VOKASI | Prodi: D4 Demografi dan Pencatatan Sipil | Kode MK: 21023120309 | Mata Kuliah: PENGANTAR HUKUM INDONESIA | Semester: 1 | SKS: 3 | Versi: 2026-v2 | Efektif: 2025-08-01 | Seksi: full_core]",
+          "excerpts": [
+            "Tanggal Dibuat : 2025-08-22 Perbaikan Ke- : 2 Tanggal Edit : 2026-08-16"
+          ],
+          "text": "[Fakultas: SV - SEKOLAH VOKASI | Prodi: D4 Demografi dan Pencatatan Sipil | Kode MK: 21023120309 | Mata Kuliah: PENGANTAR HUKUM INDONESIA | Semester: 1 | SKS: 3 | Versi: 2026-v2 | Efektif: 2025-08-01 | Seksi: full_core] Tanggal Dibuat : 2025-08-22 Perbaikan Ke- : 2 Tanggal Edit : 2026-08-16",
+          "source_chunk_sha256": "aae1d98c7c1d8a22ea3ffcd573d8de72787a1c28f1566951e8945cdb5963cda8"
+        },
+        {
+          "marker": "S2",
+          "role": "relevant",
+          "chunk_id": "sv_d4_demografi_dan_pencatatan_sipil_21023120309__fixed_large__001",
+          "doc_id": "sv_d4_demografi_dan_pencatatan_sipil_21023120309",
+          "section": "full_core",
+          "kode_mk": "21023120309",
+          "nama_mk": "PENGANTAR HUKUM INDONESIA",
+          "prodi": "Demografi dan Pencatatan Sipil",
+          "score": 0.881,
+          "header": "[Fakultas: SV - SEKOLAH VOKASI | Prodi: D4 Demografi dan Pencatatan Sipil | Kode MK: 21023120309 | Mata Kuliah: PENGANTAR HUKUM INDONESIA | Semester: 1 | SKS: 3 | Versi: 2026-v2 | Efektif: 2025-08-01 | Seksi: full_core]",
+          "excerpts": [
+            "Deskripsi Mata Kuliah : Mata kuliah ini berisikan materi yang berisi deskripsi makro terkait tata hukum dan sistem hukum di Indonesia. berisi teori dan konsep pada setiap bidang hukum yang mencakup sejarah,pengertian, sistematika, sumber hukum, asas hukum. Mata kuliah ini diberikansebagai pengantar keilmuan bidang hukum bagi mahasiswa pada tingkat dasar"
+          ],
+          "text": "[Fakultas: SV - SEKOLAH VOKASI | Prodi: D4 Demografi dan Pencatatan Sipil | Kode MK: 21023120309 | Mata Kuliah: PENGANTAR HUKUM INDONESIA | Semester: 1 | SKS: 3 | Versi: 2026-v2 | Efektif: 2025-08-01 | Seksi: full_core] Deskripsi Mata Kuliah : Mata kuliah ini berisikan materi yang berisi deskripsi makro terkait tata hukum dan sistem hukum di Indonesia. berisi teori dan konsep pada setiap bidang hukum yang mencakup sejarah,pengertian, sistematika, sumber hukum, asas hukum. Mata kuliah ini diberikansebagai pengantar keilmuan bidang hukum bagi mahasiswa pada tingkat dasar",
+          "source_chunk_sha256": "d241c9e747f8406db9586f9d749ff83e811af9b9dda52580bed2e1d09cb303eb"
+        },
+        {
+          "marker": "S3",
+          "role": "distractor",
+          "chunk_id": "sv_d4_demografi_dan_pencatatan_sipil_21023120210__fixed_large__000",
+          "doc_id": "sv_d4_demografi_dan_pencatatan_sipil_21023120210",
+          "section": "full_core",
+          "kode_mk": "21023120210",
+          "nama_mk": "SEJARAH PENCATATAN SIPIL",
+          "prodi": "Demografi dan Pencatatan Sipil",
+          "score": 0.612,
+          "header": "[Fakultas: SV - SEKOLAH VOKASI | Prodi: D4 Demografi dan Pencatatan Sipil | Kode MK: 21023120210 | Mata Kuliah: SEJARAH PENCATATAN SIPIL | Semester: 1 | SKS: 2 | Versi: 2026-v0 | Efektif: 2026-08-01 | Seksi: full_core]",
+          "excerpts": [
+            "Nama Mata Kuliah : SEJARAH PENCATATAN SIPIL Jenis Mata Kuliah (Wajib/pilihan) : Wajib"
+          ],
+          "text": "[Fakultas: SV - SEKOLAH VOKASI | Prodi: D4 Demografi dan Pencatatan Sipil | Kode MK: 21023120210 | Mata Kuliah: SEJARAH PENCATATAN SIPIL | Semester: 1 | SKS: 2 | Versi: 2026-v0 | Efektif: 2026-08-01 | Seksi: full_core] Nama Mata Kuliah : SEJARAH PENCATATAN SIPIL Jenis Mata Kuliah (Wajib/pilihan) : Wajib",
+          "source_chunk_sha256": "e97510587229aa642ecb301bfa96d042e7aea0fa941f8b4b6eedaf58f66d1ca5"
+        }
+      ],
+      "output_rag": {
+        "answer": "Tercatat perbaikan ke-2 (2026-v2) dengan tanggal efektif 2025-08-01. Ringkasan materi: deskripsi makro tata hukum dan sistem hukum di Indonesia, mencakup teori dan konsep tiap bidang hukum (sejarah, pengertian, sistematika, sumber hukum, asas hukum) sebagai pengantar keilmuan hukum tingkat dasar.",
+        "claims": [
+          "RPS PENGANTAR HUKUM INDONESIA tercatat sebagai perbaikan ke-2 dengan versi 2026-v2",
+          "Tanggal efektif RPS tersebut adalah 2025-08-01",
+          "Mata kuliah ini memberikan deskripsi makro tentang tata hukum dan sistem hukum di Indonesia sebagai pengantar keilmuan hukum tingkat dasar"
+        ],
+        "citations": [
+          {
+            "doc_id": "S1",
+            "section": "",
+            "quote": "Versi: 2026-v2 | Efektif: 2025-08-01"
+          },
+          {
+            "doc_id": "S1",
+            "section": "",
+            "quote": "Perbaikan Ke- : 2"
+          },
+          {
+            "doc_id": "S2",
+            "section": "",
+            "quote": "deskripsi makro terkait tata hukum dan sistem hukum di Indonesia"
+          }
+        ],
+        "valid_time": "2026-v2, efektif 2025-08-01",
+        "verdict": "supported",
+        "abstain_reason": ""
+      },
+      "output_no_context": {
+        "answer": "",
+        "claims": [],
+        "citations": [],
+        "valid_time": "",
+        "verdict": "unknown",
+        "abstain_reason": "Versi perbaikan dan tanggal efektif RPS suatu mata kuliah hanya dapat dipastikan dari dokumen RPS, sedangkan tidak ada dokumen yang diberikan."
+      }
+    },
+    {
+      "example_id": "fs1_unanswerable_Q088",
+      "source_query_id": "Q088",
+      "slice": "unanswerable",
+      "answerability": "unanswerable",
+      "query": "Apa saja dokumen yang dibutuhkan untuk mengajukan keringanan atau banding UKT di UNS?",
+      "passages": [
+        {
+          "marker": "S1",
+          "role": "distractor",
+          "chunk_id": "fkip_s1_pendidikan_bahasa_dan_sastra_indonesia_02043153037__fixed_large__022",
+          "doc_id": "fkip_s1_pendidikan_bahasa_dan_sastra_indonesia_02043153037",
+          "section": "full_core",
+          "kode_mk": "02043153037",
+          "nama_mk": "PRAGMATIK",
+          "prodi": "Pendidikan Bahasa dan Sastra Indonesia",
+          "score": 0.581,
+          "header": "[Fakultas: FKIP - FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN | Prodi: S1 Pendidikan Bahasa dan Sastra Indonesia | Kode MK: 02043153037 | Mata Kuliah: PRAGMATIK | Semester: 5 | SKS: 3 | Versi: 2026-v5 | Efektif: 2021-08-01 | Seksi: full_core]",
+          "excerpts": [
+            "ujaran orang? 17. Sementara itu, dalam pendekatan mikrolinguistik, apa yang dibutuhkan ketika orang berusaha memahami makna tuturan orang lain? 18. Jelaskan secara singkat persamaan dan perbedaan antara semantik dan pragmatik! 19. Disebut dengan pandangan apa bahwa semantik dan pargmatik merupakan dua kajian yang saling melengkapi?"
+          ],
+          "text": "[Fakultas: FKIP - FAKULTAS KEGURUAN DAN ILMU PENDIDIKAN | Prodi: S1 Pendidikan Bahasa dan Sastra Indonesia | Kode MK: 02043153037 | Mata Kuliah: PRAGMATIK | Semester: 5 | SKS: 3 | Versi: 2026-v5 | Efektif: 2021-08-01 | Seksi: full_core] ujaran orang? 17. Sementara itu, dalam pendekatan mikrolinguistik, apa yang dibutuhkan ketika orang berusaha memahami makna tuturan orang lain? 18. Jelaskan secara singkat persamaan dan perbedaan antara semantik dan pragmatik! 19. Disebut dengan pandangan apa bahwa semantik dan pargmatik merupakan dua kajian yang saling melengkapi?",
+          "source_chunk_sha256": "a7db2c9a094158373b5ef6edaaf578a77ab6e5f138dbe400cee20078468f1bdd"
+        },
+        {
+          "marker": "S2",
+          "role": "distractor",
+          "chunk_id": "fh_s1_ilmu_hukum_03313220219__fixed_large__004",
+          "doc_id": "fh_s1_ilmu_hukum_03313220219",
+          "section": "full_core",
+          "kode_mk": "03313220219",
+          "nama_mk": "HUKUM ACARA PERADILAN AGAMA",
+          "prodi": "Ilmu Hukum",
+          "score": 0.527,
+          "header": "[Fakultas: FH - FAKULTAS HUKUM | Prodi: S1 Ilmu Hukum | Kode MK: 03313220219 | Mata Kuliah: HUKUM ACARA PERADILAN AGAMA | Semester: 6 | SKS: 2 | Versi: 2026-v0 | Efektif: 2026-02-01 | Seksi: full_core]",
+          "excerpts": [
+            "4 Penemuan Hukum ( LO-6) SDG 1, SDG 4, SDG 17 1. Pengertian penemuan hukum 2. Manfaat penemuan hukum 3. Jenis-jenis penemuan hukum Praktek Perkara Perdata Pada Peradilan Agama,Aneka Masalah Hukum Perdata Islam di Indonesia Simulasi,Diskusi Kelompok Simulasi,Diskusi Kelompok 1*100 Menit Mahasiswa mendiskusikan penemuan hukum pada putusan pengadilan agama Team Based Project Partisipasi"
+          ],
+          "text": "[Fakultas: FH - FAKULTAS HUKUM | Prodi: S1 Ilmu Hukum | Kode MK: 03313220219 | Mata Kuliah: HUKUM ACARA PERADILAN AGAMA | Semester: 6 | SKS: 2 | Versi: 2026-v0 | Efektif: 2026-02-01 | Seksi: full_core] 4 Penemuan Hukum ( LO-6) SDG 1, SDG 4, SDG 17 1. Pengertian penemuan hukum 2. Manfaat penemuan hukum 3. Jenis-jenis penemuan hukum Praktek Perkara Perdata Pada Peradilan Agama,Aneka Masalah Hukum Perdata Islam di Indonesia Simulasi,Diskusi Kelompok Simulasi,Diskusi Kelompok 1*100 Menit Mahasiswa mendiskusikan penemuan hukum pada putusan pengadilan agama Team Based Project Partisipasi",
+          "source_chunk_sha256": "7cd2b802eeb3060549405160626b9f8641f44090cd8621d0566b1ab3774f5af1"
+        }
+      ],
+      "output_rag": {
+        "answer": "",
+        "claims": [],
+        "citations": [],
+        "valid_time": "",
+        "verdict": "unknown",
+        "abstain_reason": "Passage yang diberikan (RPS Pragmatik dan Hukum Acara Peradilan Agama) tidak memuat dokumen atau tata cara pengajuan keringanan maupun banding UKT; topik ini berada di luar cakupan RPS."
+      },
+      "output_no_context": {
+        "answer": "",
+        "claims": [],
+        "citations": [],
+        "valid_time": "",
+        "verdict": "unknown",
+        "abstain_reason": "Pertanyaan tentang dokumen pengajuan keringanan atau banding UKT berada di luar cakupan RPS dan tidak dapat dijawab tanpa dokumen sumber."
+      }
+    }
+  ]
+}

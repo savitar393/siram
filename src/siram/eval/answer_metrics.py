@@ -8,6 +8,21 @@ Metrik yang dihitung (spec use case A + repeatability):
 - sitasi       : jumlah sitasi (untuk B0/B1 selalu 0; precision/recall baru relevan di B2+)
 - biaya        : token prompt/completion dan latency p50/p95
 
+Patch P12 menambahkan blok ``headline`` (dipisah dari metrik lama):
+
+- ``Answerable_*`` dihitung HANYA pada query answerable. Skor F1 pada query
+  unanswerable tidak pernah masuk headline karena memberi nilai pada halusinasi
+  (gold "Tidak terjawab ..." berbagi kata dengan jawaban karangan) dan membuat
+  sistem sempurna tertahan di 0,75.
+- ``Abstain_Recall``, ``False_Confident_Rate``, ``Unanswerable_Abstain_F1`` untuk
+  perilaku abstain, dan ``Composite_Task_Score`` yang menggabungkan keduanya.
+- ``Temporal_Accuracy`` (ketat: versi + tanggal benar, tidak ada klaim versi/tanggal
+  yang bertentangan, polaritas "belum ada" benar), varian lenient, dan khusus
+  ``valid_time``. Menerima bentuk natural ("perbaikan ke-4", "1 Februari 2023").
+- ``Unsupported_Claim_Rate`` hanya diisi bila ada penilai independen (NLI/LLM);
+  angka verifier internal B4 tidak dipakai karena menilai dirinya sendiri.
+- ``id_vs_ood``: pemisahan berdasarkan fakultas dokumen primary (FEB, FH, FMIPA = OOD).
+
 Semua fungsi murni (tidak melakukan I/O kecuali helper ``load_*``).
 """
 
@@ -16,7 +31,7 @@ from __future__ import annotations
 import re
 import statistics
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from siram.generation.client import summarize_latency
 from siram.io_utils import read_jsonl
@@ -27,6 +42,25 @@ STOPWORD_MIN_LEN = 1
 
 VERSION_PATTERN = re.compile(r"\b\d{4}-v\d+\b", re.IGNORECASE)
 DATE_PATTERN = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+# Fakultas yang tidak dilihat B5 saat training (A4: ID vs OOD).
+DEFAULT_OOD_FACULTIES: Tuple[str, ...] = ("FEB", "FH", "FMIPA")
+
+_MONTHS_ID = {
+    "januari": 1, "februari": 2, "maret": 3, "april": 4, "mei": 5, "juni": 6,
+    "juli": 7, "agustus": 8, "september": 9, "oktober": 10, "november": 11, "desember": 12,
+}
+_MONTH_ALT = "|".join(_MONTHS_ID)
+_VERSION_EXPLICIT_RE = re.compile(r"(?<!\d)(\d{4})[-\s]?v(\d+)(?!\d)", re.IGNORECASE)
+# "perbaikan ke-4", "revisi 4", "versi ke 2" (tidak menangkap "versi 2026-v4").
+_VERSION_NATURAL_RE = re.compile(
+    r"(?:perbaikan|revisi|versi)\s*(?:ke)?\s*[-\u2013]?\s*(\d{1,2})(?![\d-])", re.IGNORECASE
+)
+_DATE_ISO_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
+_DATE_ID_FULL_RE = re.compile(rf"(?<!\d)(\d{{1,2}})\s+({_MONTH_ALT})\s+(\d{{4}})(?!\d)", re.IGNORECASE)
+_MONTH_YEAR_RE = re.compile(rf"(?<![\w])({_MONTH_ALT})\s+(\d{{4}})(?!\d)", re.IGNORECASE)
+_DENY_GOLD_RE = re.compile(r"^\s*(?:belum\s+ada|belum\s+terdapat|tidak\s+ada|tidak\s+terdapat)", re.IGNORECASE)
+_NEGATION_RE = re.compile(r"(?<!\w)(?:belum|tidak|bukan)(?!\w)", re.IGNORECASE)
 
 
 def normalize_answer(text: str) -> str:
@@ -102,22 +136,126 @@ def extract_version_and_date(text: str) -> Tuple[Optional[str], Optional[str]]:
     return (version.group(0) if version else None, date.group(0) if date else None)
 
 
-def temporal_accuracy(parsed: Optional[Dict[str, Any]], gold_answer: str) -> Optional[float]:
-    """1.0 bila versi DAN tanggal efektif gold disebut pada jawaban/valid_time."""
-    gold_version, gold_date = extract_version_and_date(gold_answer)
-    if not gold_version and not gold_date:
+def _valid_month(value: int) -> bool:
+    return 1 <= value <= 12
+
+
+def temporal_mentions(text: str) -> Dict[str, set]:
+    """Ekstrak versi dan tanggal yang disebut pada teks, termasuk bentuk natural.
+
+    - ``versions``: pasangan (tahun, N) dari "2026-v4";
+    - ``natural_versions``: N dari "perbaikan ke-4" / "revisi 4" (tanpa tahun);
+    - ``dates``: tanggal penuh (tahun, bulan, hari) dari ISO atau "1 Februari 2023";
+    - ``month_years``: (tahun, bulan) dari "Februari 2023" atau tanggal penuh.
+    """
+    text = text or ""
+    versions = {(int(y), int(n)) for y, n in _VERSION_EXPLICIT_RE.findall(text)}
+    natural = {int(n) for n in _VERSION_NATURAL_RE.findall(text)}
+    dates = set()
+    month_years = set()
+    for y, m, d in _DATE_ISO_RE.findall(text):
+        if _valid_month(int(m)):
+            dates.add((int(y), int(m), int(d)))
+            month_years.add((int(y), int(m)))
+    for d, month_name, y in _DATE_ID_FULL_RE.findall(text):
+        m = _MONTHS_ID[month_name.lower()]
+        dates.add((int(y), m, int(d)))
+    for month_name, y in _MONTH_YEAR_RE.findall(text):
+        month_years.add((int(y), _MONTHS_ID[month_name.lower()]))
+    month_years |= {(y, m) for (y, m, _d) in dates}
+    return {"versions": versions, "natural_versions": natural, "dates": dates, "month_years": month_years}
+
+
+def _year_present(text: str, year: int) -> bool:
+    return re.search(rf"(?<!\d){year}(?!\d)", text or "") is not None
+
+
+def _version_ok(gold_version: Optional[Tuple[int, int]], text: str, mentions: Dict[str, set]) -> bool:
+    if gold_version is None:
+        return True
+    if gold_version in mentions["versions"]:
+        return True
+    year, number = gold_version
+    return number in mentions["natural_versions"] and _year_present(text, year)
+
+
+def _date_ok(gold_date: Optional[Tuple[int, int, int]], mentions: Dict[str, set]) -> bool:
+    if gold_date is None:
+        return True
+    if gold_date in mentions["dates"]:
+        return True
+    return (gold_date[0], gold_date[1]) in mentions["month_years"]
+
+
+def temporal_scores(parsed: Optional[Dict[str, Any]], gold_answer: str) -> Optional[Dict[str, float]]:
+    """Skor temporal tiga tingkat; ``None`` bila gold tidak memuat versi maupun tanggal.
+
+    - ``strict``  : versi dan tanggal gold benar pada ``answer``/``valid_time``/``abstain_reason``,
+                    TIDAK ada versi/tanggal lain yang tidak ada di gold (menolak jawaban yang
+                    menyebut versi lama dan baru sekaligus), dan polaritas benar bila gold
+                    menyatakan "belum ada ...";
+    - ``lenient`` : seperti strict tanpa pemeriksaan klaim bertentangan dan polaritas;
+    - ``valid_time``: versi dan tanggal gold benar pada field ``valid_time`` saja.
+    """
+    gold = extract_temporal_gold(gold_answer)
+    if gold is None:
         return None
     if not isinstance(parsed, dict):
-        return 0.0
-    haystack = " ".join(
-        str(parsed.get(field_name, "")) for field_name in ("answer", "valid_time", "abstain_reason")
+        return {"strict": 0.0, "lenient": 0.0, "valid_time": 0.0}
+
+    answer_text = " ".join(
+        str(parsed.get(name, "")) for name in ("answer", "valid_time", "abstain_reason")
     )
-    checks: List[bool] = []
-    if gold_version:
-        checks.append(gold_version.lower() in haystack.lower())
-    if gold_date:
-        checks.append(gold_date in haystack)
-    return 1.0 if checks and all(checks) else 0.0
+    mentions = temporal_mentions(answer_text)
+    version_ok = _version_ok(gold["version"], answer_text, mentions)
+    date_ok = _date_ok(gold["date"], mentions)
+    lenient = version_ok and date_ok
+
+    conflict = bool(
+        (mentions["versions"] - gold["versions"])
+        or (mentions["dates"] - gold["dates"])
+        or (mentions["month_years"] - gold["month_years"])
+    )
+    polarity_ok = (not gold["denies_existence"]) or bool(_NEGATION_RE.search(answer_text))
+    strict = lenient and not conflict and polarity_ok
+
+    valid_text = str(parsed.get("valid_time", ""))
+    valid_mentions = temporal_mentions(valid_text)
+    valid_ok = _version_ok(gold["version"], valid_text, valid_mentions) and _date_ok(
+        gold["date"], valid_mentions
+    )
+    return {
+        "strict": 1.0 if strict else 0.0,
+        "lenient": 1.0 if lenient else 0.0,
+        "valid_time": 1.0 if valid_ok and (gold["version"] or gold["date"]) else 0.0,
+    }
+
+
+def extract_temporal_gold(gold_answer: str) -> Optional[Dict[str, Any]]:
+    """Komponen temporal gold: versi/tanggal utama (kemunculan pertama) + himpunan yang diizinkan."""
+    mentions = temporal_mentions(gold_answer)
+    ordered_versions = [(int(y), int(n)) for y, n in _VERSION_EXPLICIT_RE.findall(gold_answer or "")]
+    ordered_dates = [
+        (int(y), int(m), int(d))
+        for y, m, d in _DATE_ISO_RE.findall(gold_answer or "")
+        if _valid_month(int(m))
+    ]
+    if not ordered_versions and not ordered_dates:
+        return None
+    return {
+        "version": ordered_versions[0] if ordered_versions else None,
+        "date": ordered_dates[0] if ordered_dates else None,
+        "versions": set(ordered_versions),
+        "dates": mentions["dates"],
+        "month_years": mentions["month_years"],
+        "denies_existence": bool(_DENY_GOLD_RE.search(gold_answer or "")),
+    }
+
+
+def temporal_accuracy(parsed: Optional[Dict[str, Any]], gold_answer: str) -> Optional[float]:
+    """Akurasi temporal ketat (lihat ``temporal_scores``); ``None`` bila gold tanpa versi/tanggal."""
+    scores = temporal_scores(parsed, gold_answer)
+    return None if scores is None else scores["strict"]
 
 
 def load_gold_map(benchmark_file: Path) -> Dict[str, Dict[str, Any]]:
@@ -141,16 +279,86 @@ def load_qrels_map(qrels_file: Path) -> Dict[str, Dict[tuple, int]]:
     return qrels
 
 
+def _mean_or_none(values: Iterable[Optional[float]]) -> Optional[float]:
+    values = [float(v) for v in values if v is not None]
+    return round(statistics.fmean(values), 4) if values else None
+
+
+def compute_headline(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Metrik headline P12 dari baris per-item. Nilai ``None`` = tidak ada data (bukan 0)."""
+    rows = list(rows)
+    answerable = [r for r in rows if r["answerability"] == "answerable"]
+    unanswerable = [r for r in rows if r["answerability"] == "unanswerable"]
+
+    true_pos = sum(1 for r in unanswerable if r["abstained"])
+    false_pos = sum(1 for r in answerable if r["abstained"])
+    abstain_recall = true_pos / len(unanswerable) if unanswerable else None
+    abstain_precision = true_pos / (true_pos + false_pos) if (true_pos + false_pos) else None
+    if abstain_recall is None:
+        abstain_f1 = None
+    elif abstain_precision is None or (abstain_precision + abstain_recall) == 0:
+        abstain_f1 = 0.0
+    else:
+        abstain_f1 = 2 * abstain_precision * abstain_recall / (abstain_precision + abstain_recall)
+
+    judged = [r for r in rows if r.get("judged_claims") is not None]
+    total_claims = sum(r["judged_claims"] for r in judged)
+    supported_claims = sum(r["judged_supported"] for r in judged)
+    temporal = [r for r in rows if r.get("temporal_accuracy") is not None]
+
+    return {
+        "n_items": len(rows),
+        "n_answerable": len(answerable),
+        "n_unanswerable": len(unanswerable),
+        "Answerable_Token_F1": _mean_or_none(r["f1"] for r in answerable),
+        "Answerable_ROUGE_L": _mean_or_none(r["rouge_l"] for r in answerable),
+        "Answerable_EM": _mean_or_none(r["em"] for r in answerable),
+        "Over_Abstain_Rate": _mean_or_none(1.0 if r["abstained"] else 0.0 for r in answerable),
+        "Abstain_Recall": _round_or_none(abstain_recall),
+        "False_Confident_Rate": _mean_or_none(
+            1.0 if (not r["abstained"] and r["has_answer"]) else 0.0 for r in unanswerable
+        ),
+        "Unanswerable_Abstain_F1": _round_or_none(abstain_f1),
+        "Composite_Task_Score": _mean_or_none(r["composite"] for r in rows),
+        "Temporal_Accuracy": _mean_or_none(r["temporal_accuracy"] for r in temporal),
+        "Temporal_Accuracy_Lenient": _mean_or_none(r["temporal_lenient"] for r in temporal),
+        "Temporal_ValidTime_Accuracy": _mean_or_none(r["temporal_valid_time"] for r in temporal),
+        "Unsupported_Claim_Rate": (
+            round(1.0 - supported_claims / total_claims, 4) if total_claims else None
+        ),
+        "Answers_With_Unsupported_Claim": _mean_or_none(
+            1.0 if r["judged_supported"] < r["judged_claims"] else 0.0
+            for r in judged
+            if r["judged_claims"] > 0
+        ),
+        "n_judged_items": len(judged),
+        "Valid_JSON_Rate": _mean_or_none(1.0 if r["valid"] else 0.0 for r in rows),
+    }
+
+
+def _round_or_none(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(float(value), 4)
+
+
 def evaluate_items(
     items: Sequence[Dict[str, Any]],
     gold_map: Dict[str, Dict[str, Any]],
     qrels_map: Optional[Dict[str, Dict[tuple, int]]] = None,
+    ood_faculties: Sequence[str] = DEFAULT_OOD_FACULTIES,
+    claim_judgements: Optional[Mapping[str, Tuple[int, int]]] = None,
 ) -> Dict[str, Any]:
     """Hitung metrik untuk satu run (list baris items.jsonl).
 
     ``qrels_map`` (opsional) mengaktifkan metrik retrieval/sitasi untuk konfigurasi RAG:
     evidence recall@k, citation precision/recall.
+
+    ``claim_judgements`` (opsional): ``{query_id: (n_klaim, n_klaim_didukung)}`` dari penilai
+    independen (NLI/LLM). Tanpa itu ``Unsupported_Claim_Rate`` bernilai ``None``; kolom
+    ``n_claims``/``n_claims_verified`` milik verifier B4 sengaja tidak dipakai di headline
+    karena verifier menilai keluarannya sendiri. Item juga boleh membawa
+    ``{"faithfulness": {"n_claims": int, "n_supported": int}}``.
     """
+    ood_set = {str(code).upper() for code in ood_faculties}
     per_item: List[Dict[str, Any]] = []
     skipped_missing_gold = 0
 
@@ -197,8 +405,29 @@ def evaluate_items(
             "retrieval_s": float(item.get("retrieval_s") or 0.0),
             "n_retrieved": int(item.get("n_retrieved") or len(item.get("retrieved") or [])),
         }
+        # Fakultas dari dokumen primary; multi-hop sering hanya punya dokumen level 1,
+        # jadi jatuh ke relevant_doc_ids. Query lintas-fakultas dianggap OOD bila ada
+        # satu saja dokumen dari fakultas OOD.
+        gold_docs = gold_record.get("primary_doc_ids") or gold_record.get("relevant_doc_ids") or []
+        faculties = sorted({str(d).split("_")[0].upper() for d in gold_docs if d})
+        row["faculties"] = faculties
+        row["is_ood"] = bool(set(faculties) & ood_set)
+        if answerability == "answerable":
+            row["composite"] = row["f1"]
+        else:
+            row["composite"] = 1.0 if abstained else 0.0
         if slice_name == "temporal_conflict":
-            row["temporal_accuracy"] = temporal_accuracy(parsed, gold_answer)
+            scores = temporal_scores(parsed, gold_answer)
+            row["temporal_accuracy"] = None if scores is None else scores["strict"]
+            row["temporal_lenient"] = None if scores is None else scores["lenient"]
+            row["temporal_valid_time"] = None if scores is None else scores["valid_time"]
+        judgement = (claim_judgements or {}).get(query_id)
+        if judgement is None and isinstance(item.get("faithfulness"), dict):
+            fa = item["faithfulness"]
+            judgement = (int(fa.get("n_claims") or 0), int(fa.get("n_supported") or 0))
+        if judgement is not None and abstained is False:
+            row["judged_claims"] = int(judgement[0])
+            row["judged_supported"] = min(int(judgement[1]), int(judgement[0]))
 
         relevant = (qrels_map or {}).get(query_id)
         if relevant and answerability == "answerable":
@@ -368,6 +597,13 @@ def evaluate_items(
             else None,
         },
     }
+    aggregate["headline"] = compute_headline(per_item)
+    aggregate["id_vs_ood"] = {
+        "ood_faculties": sorted(ood_set),
+        "id": compute_headline([r for r in per_item if r["faculties"] and not r["is_ood"]]),
+        "ood": compute_headline([r for r in per_item if r["is_ood"]]),
+        "n_without_faculty": sum(1 for r in per_item if not r["faculties"]),
+    }
     return {"aggregate": aggregate, "per_item": per_item}
 
 
@@ -429,6 +665,30 @@ def aggregate_across_runs(run_metrics: Sequence[Dict[str, Any]]) -> Dict[str, An
         return values
 
     metric_paths = [
+        *[
+            ("headline", name)
+            for name in (
+                "Answerable_Token_F1",
+                "Answerable_ROUGE_L",
+                "Answerable_EM",
+                "Over_Abstain_Rate",
+                "Abstain_Recall",
+                "False_Confident_Rate",
+                "Unanswerable_Abstain_F1",
+                "Composite_Task_Score",
+                "Temporal_Accuracy",
+                "Temporal_Accuracy_Lenient",
+                "Temporal_ValidTime_Accuracy",
+                "Unsupported_Claim_Rate",
+                "Valid_JSON_Rate",
+            )
+        ],
+        *[
+            ("id_vs_ood", group, name)
+            for group in ("id", "ood")
+            for name in ("Answerable_Token_F1", "Answerable_ROUGE_L", "Temporal_Accuracy")
+        ],
+        ("correctness", "token_f1_answerable_only"),
         ("valid_rate",),
         ("correctness", "exact_match"),
         ("correctness", "token_f1"),

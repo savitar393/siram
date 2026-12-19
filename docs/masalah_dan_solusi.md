@@ -1,0 +1,124 @@
+# Masalah yang ditemukan dan solusinya (Fase 1 sampai 3)
+
+Dokumen ini mencatat **masalah nyata** yang ditemukan sejak audit v1 sampai akhir Fase 3, **bukti terukurnya**, **solusi yang diterapkan**, dan **status** tiap item. Tujuannya agar orang yang melanjutkan tahu *mengapa* kode dan keputusan sekarang berbentuk seperti itu, dan tidak mengulang kesalahan yang sama.
+
+- Rencana induk dan catatan status per langkah: `../../DESAIN_EKSPERIMEN_COLAB_PRO.md` (§9.11 A sampai P). Konteks kerja dan aturan: `../../HANDOFF_KONTEKS_UNTUK_AGEN.md` (di luar repo; minta dari pemilik proyek) dan `../AGENTS.md`.
+- Audit lengkap cacat v1: `../../AUDIT_LENGKAP_PROJEK_SIRAM.md`.
+- Legenda **Status**: **Selesai** (diperbaiki dan diuji), **Sebagian** (ada perbaikan, ada sisa), **Terbuka** (belum dikerjakan), **Keputusan** (sengaja tidak diubah).
+- Semua angka di bawah diukur pada data v1.1 atau hasil Colab/lokal yang dicatat di desain; yang berupa estimasi ditandai.
+
+## Ringkasan
+
+| Area | Selesai | Sebagian / Keputusan | Terbuka |
+|---|---:|---:|---:|
+| A. Data dan benchmark | 4 | 2 | 2 |
+| B. Retrieval | 7 | 0 | 0 |
+| C. Metrik evaluasi | 5 | 0 | 1 |
+| D. Prompt dan few-shot | 6 | 0 | 1 |
+| E. Runtime dan infrastruktur | 8 | 1 | 1 |
+| F. Komponen yang dijadwalkan Fase 5 sampai 8 | 0 | 0 | 5 |
+
+---
+
+## A. Data dan benchmark
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| A1 | **PII di korpus.** NIP 18 digit di 12 dokumen, email di 96 dokumen, telepon berkata kunci di 4 dokumen, dan NIP dalam Base64 pada 10 nama berkas. Pada chunk `fixed_large`: NIP 36, email 484, telepon 16, path Base64 61. Berisiko bocor ke indeks, prompt, dan repo. | Scrubber `ingestion/pii.py` (NIP ketat dengan pemisah opsional, email, telepon berkata kunci, dekode Base64-NIP, `redact_path`); diterapkan pada teks sebelum ekstraksi dan hash, serta pada path. Pemindai `scripts/pii_report.py` (hanya jumlah, nilai tidak dicetak) dan `tests/test_repo_hygiene.py` memindai berkas yang dilacak. Hasil: korpus, 4 set chunk (508.996 chunk), dan benchmark = 0 pada laptop **dan** Colab (G4 hijau). | Selesai |
+| A2 | **`effective_date` salah.** Diturunkan dari `created_date` tanpa pemeriksaan wajar, sehingga ada tanggal mustahil. Header setiap chunk memuat `Versi:`/`Efektif:`, jadi tanggal salah ikut meracuni teks chunk dan embedding. | `derive_effective_date_with_source` dengan batas tahun 2015 sampai 2026, urutan sumber (`s3_key`, `created`, `published`, `tahun`) dan penanda `effective_date_source` di metadata/payload. Efek: 33 dokumen berubah tanggal; 2 dokumen berubah versi/tahun. Distribusi sumber: created 5.500, published 789, tahun 2. | Selesai |
+| A3 | **Format tanggal qrels campur** (`M/D/YYYY` pada 57 baris) dan 1 baris tidak sinkron dengan korpus bersih. | Benchmark v1.1: hanya `qrels.jsonl` yang berubah (58 baris) dan dinormalisasi ke ISO. Query, label anotator, gold, dan split 16/16/68 **tidak diubah**; hash tercatat (`split_manifest.json`, `CHANGELOG_v1.1.md`). 197 dari 197 `evidence_span` masih ditemukan di korpus v1.1. | Selesai |
+| A4 | **Indeks Qdrant lokal memuat `doc_id` gaya lama** (mis. `feb_s1_akuntansi_s1_...`): 474 dokumen dan 6.563 chunk_id berbeda dari artefak benchmark; 13 query ber-qrels positif terdampak (11 test, 2 train, 0 dev). Hasil lama tidak bisa dipercaya. | Indeks dibangun ulang dari artefak yang cocok dengan hash korpus, lalu **Index Gate** (`scripts/index_gate.py`, 7 pemeriksaan per koleksi): jumlah titik = jumlah chunk, `chunk_id` payload = berkas, `doc_id` ada di korpus, **0 `doc_id` gaya lama**, semua `doc_id` qrels ada di payload, 0 PII di payload, filter prodi bekerja. Hasil Colab L4: hijau untuk keempat koleksi (G1). | Selesai |
+| A5 | **Benchmark `filters` = kunci jawaban.** Field itu diturunkan dari metadata dokumen gold; memakainya di retrieval membocorkan jawaban (mis. Q012 dikunci ke prodi yang tidak pernah ditulis user). Lima dari enam query "easy" yang hanya menyebut fakultas diberi filter prodi oleh gold. | Dipecahkan di retrieval (B1). Di data, field **tidak diubah namanya** (mengganti nama merusak kode lama); statusnya `gold_scope` dan dilarang untuk retrieval; tes memindai kode agar tidak kembali. | Selesai |
+| A6 | **Tujuh baris qrels `rel=1` pada lima query unanswerable** (Q078, Q080, Q084, Q092, Q087). Terlihat seperti kesalahan label. Pedoman anotasi mendefinisikan `rel=1` sebagai "relevan sebagian (konteks pendukung)" dan kedua anotator sepakat. | **Tidak diubah** (mengubah sepihak tanpa anotator melemahkan klaim human review). Dampaknya ditangani di evaluator: query unanswerable tidak dinilai metrik retrieval. Wajib ditulis di Limitations laporan. | Keputusan |
+| A7 | **13 celah pooling** (Q001 + 12 multi-hop) dan **10 gold answer yang tersambung (concatenated)**. | Belum diperbaiki (butuh waktu anotator 1 sampai 2 jam). Alternatif yang disepakati: tulis sebagai keterbatasan. | Terbuka (G9 sebagian) |
+| A8 | `scripts/verify_artifacts.py` tidak membandingkan hash korpus dengan manifes benchmark. | Sebagian ditutup lewat `phase1_freeze.json` (hash berkas dan isi korpus, hash `split_manifest`) yang cocok dengan laptop dan dengan manifes benchmark. Skrip itu sendiri belum diubah. | Sebagian |
+| A9 | `rps_versions.csv` hanya memuat satu mata kuliah multi-versi, sehingga "konflik versi nyata" hampir tidak ada di korpus. | Slice `temporal_conflict` memakai pertanyaan versi/tanggal efektif yang terjawab dari metadata; **Temporal Stress Set** (≥20) dijadwalkan di Fase 8 (desain §10.1). | Terbuka |
+
+## B. Retrieval
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| B1 | **Filter bocor** (A5) dan 7 query multi-hop terkunci ke satu prodi. | `retrieval/query_filters.py`: `extract_query_filters(query, taksonomi)` hanya dari teks query. Prodi dikenali bila ada isyarat (`prodi`, token jenjang, kode fakultas dalam kurung, atau `di <prodi>` penutup klausa); >1 prodi/fakultas atau kata pembanding → `{}`. Pada benchmark: 25 dari 25 multi-hop → `{}`; 72 dari 72 dokumen relevan penuh (level 2) lolos filter; 50 dari 50 query easy+temporal mendapat filter. Taksonomi: 11 fakultas, 122 pasangan fakultas-prodi (`taxonomy_v1_1.json`). | Selesai |
+| B2 | **Dua implementasi nDCG** dengan aturan berbeda: nDCG@10 bisa >1 (dokumen sama dihitung berulang) dan semua chunk `fixed_*` bernilai 0,000 (section `full_core` tak pernah cocok qrels). | `eval/ir_metrics.py` sebagai satu sumber kebenaran: peringkat per dokumen unik, gain bergradasi `2^rel−1`, `Passage_Recall` berbasis tumpang tindih `evidence_span` (adil untuk semua chunking). Tes: oracle = 1,0; nDCG ≤ 1 pada 304 qrels dengan 1.500 peringkat acak penuh duplikat. | Selesai |
+| B3 | **Skor RRF tidak ternormalisasi:** `rrf_prior*60` mencapai 1,967, sehingga prior RRF (bobot 0,30) bisa mengalahkan cross-encoder (0,70). | `reciprocal_rank_fusion` menambah `rrf_norm = rrf_score / ((w_dense+w_bm25)/(rrf_k+1))` di (0, 1]; `final_score` selalu di [0, 1]. | Selesai |
+| B4 | **Reranker hanya bahasa Inggris** (`ms-marco-MiniLM-L-6-v2`). | `BAAI/bge-reranker-v2-m3`, revisi dipin, `max_length=1024`. Model lama tetap terdaftar sebagai `legacy` untuk reproduksi v1. | Selesai (kode); **belum diuji dengan model sungguhan** |
+| B5 | **Sigmoid ganda (ditemukan di Fase 2.5).** `CrossEncoder.predict` pada model satu-label sudah menyigmoid; kode lama menyigmoid lagi sehingga probabilitas terpampat ke (0,5; 0,73). Dibuktikan pada pustaka asli dengan model BERT mini lokal. | Reranker meminta logit mentah (`Identity`) lalu menyigmoid sekali. Nama argumen berbeda antar versi (`activation_fct` v3 sampai v5, `activation_fn` v6): keduanya ditangani, dan gagal keras bila tidak ada. | Selesai (verifikasi BGE nyata di Fase 4) |
+| B6 | **Teks passage dipotong 1.200 karakter:** 96% chunk `fixed_large` dan 73% `section_aware` terpotong (di 2.000 karakter, usulan awal, `fixed_large` masih 59%). Bukti di ekor chunk tidak pernah dilihat model. Pada proksi BM25 (train+dev): bukti tampak 73% pada 2.600 karakter vs 53% pada 1.200 vs 35% pada 900. | Batas **2.600** karakter per passage dan **4.000** untuk teks parent, dipilih dari persentil nyata (median `fixed_large` 2.049, p99 2.603; parent median 2.462, p99 3.826). Pemotongan dilakukan sekali di `retrieve`, sehingga verifikasi kutipan melihat persis teks yang dibaca model. Prinsip: kurangi **jumlah** passage, jangan potong **isi**. | Selesai |
+| B7 | **`expand_parent=False` hardcoded**; hierarchical tidak pernah memakai parent. Bila diaktifkan, beberapa anak berbagi satu parent (konteks duplikat). | Ekspansi hanya untuk strategi hierarchical; kandidat diambil `k×4` (maks 40) lalu **didedup per parent**; `chunk_id` tetap anak yang cocok; teks parent dimuat dari berkas chunk (tidak ada di payload Qdrant). Penggabungan lintas-subquery B4 memakai `merge_key`. | Selesai |
+
+## C. Metrik evaluasi
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| C1 | **`token_f1` menghadiahi halusinasi** pada unanswerable (gold "Tidak terjawab..." berbagi kata dengan jawaban karangan) dan membuat sistem sempurna tertahan di 0,75. | Blok `headline` (`eval/answer_metrics.py`): `Answerable_*` hanya pada answerable; `Abstain_Recall`, `False_Confident_Rate`, `Over_Abstain_Rate`, `Unanswerable_Abstain_F1`, `Composite_Task_Score`. Oracle (gold sebagai prediksi) = 1,0 di semua metrik pada 100 query nyata. | Selesai |
+| C2 | **`temporal_accuracy` salah di dua arah:** menolak bentuk natural ("perbaikan ke-4") dan meloloskan jawaban yang menyebut versi lama dan baru sekaligus. | `temporal_scores`: strict (versi dan tanggal benar, tidak ada versi/tanggal lain di luar gold, polaritas "belum ada"), lenient, dan khusus `valid_time`; menerima "1 Februari 2023" dan "perbaikan ke-N tahun YYYY". | Selesai |
+| C3 | `token_f1_answerable_only` tidak ikut diagregasi lintas-run. | Semua jalur headline masuk `aggregate_across_runs`; `None` berarti tidak ada data (bukan 0). | Selesai |
+| C4 | Tidak ada pemisahan ID vs OOD (A4 butuh ini). Sepuluh query multi-hop tidak punya `primary_doc_ids`. | `id_vs_ood` (OOD = FEB, FH, FMIPA); fakultas ditentukan dari `primary_doc_ids`, jatuh ke `relevant_doc_ids` bila kosong. | Selesai |
+| C5 | Evaluasi retrieval lewat CLI memakai kunci `(doc_id, section)` dan flag `--include-unanswerable`. | `cli eval-retrieval` memakai `ir_metrics` (kedalaman `--depth` sama untuk semua strategi); flag lama dihapus; unanswerable tidak dinilai. | Selesai |
+| C6 | **`Unsupported_Claim_Rate`** membutuhkan penilai klaim independen; angka verifier internal B4 menilai keluarannya sendiri. | Antarmuka siap (`claim_judgements=` atau `item["faithfulness"]`), hasilnya `None` sampai ada penilai NLI. | Terbuka (Fase 5) |
+
+## D. Prompt dan few-shot
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| D1 | Few-shot B1 diambil dari split `dev` (yang dipakai memilih konfigurasi) dan 3 dari 6 contoh adalah unanswerable; `claims=[]`, `valid_time=""`. | Set tetap `fewshot_v1` dari **train saja**, satu contoh per slice (Q013 easy, Q033 multi-hop, Q073 temporal, Q088 unanswerable) dengan `claims` dan `valid_time` terisi. Pool lama kini hanya train. | Selesai |
+| D2 | **Kebocoran lewat dokumen** (bukan hanya query): dokumen contoh few-shot bisa juga relevan untuk query dev/test (B1 tanpa retrieval bisa "tahu" isinya). Dari 16 query train hanya Q038 yang berbagi dokumen. | `validate_fewshot_set` dijalankan di setiap run: menolak contoh non-train, irisan dokumen dengan dev/test atau split yang dievaluasi, distraktor yang ada di qrels, kutipan tidak verbatim, `valid_time` tak sesuai header, PII, dan evaluasi pada split `train`/`all`. Q038 dikecualikan. | Selesai |
+| D3 | **B1 dan B2 tidak sebanding:** B2 membuang few-shot dan aturan 5 ("tulis aspek tak ditemukan di `claims`") bertabrakan dengan verifier. | Kerangka tunggal: `peran + kontrak v2 + [abstain] + aturan sumber + 4 contoh + [konteks] + pertanyaan`; hanya aturan sumber dan konteks yang berbeda. `claims` hanya klaim positif, keterbatasan ditulis di `answer`. Prompt: `b0_zero_shot@v2`, `b1_structured@v2`, `b2_rag@v3` (B2 sampai B5). B2 mewarisi prompt B1 agar delta B1→B2 hanya efek retrieval. | Selesai |
+| D4 | `evidence_span` tidak memuat header `Versi:`/`Efektif:`, sehingga tidak bisa mengajarkan `valid_time`. Passage "bersih" mengulang pergeseran distribusi yang sudah dicatat di data B5 lama. | Passage contoh dari **chunk asli** (header ikut) ditambah satu distraktor dari dokumen yang tidak ada di qrels. | Selesai |
+| D5 | Preset B2 lama = `section_aware` + filter ON (bukan naive RAG sesuai spesifikasi). Konfigurasi B3a (kontrol retrieval murni) tidak ada. | Preset resmi: `b2` = dense + `fixed_large` + filter OFF; `b3a` = hybrid_rerank + `fixed_large` + filter ON; `b3/b4/b5` = hybrid_rerank + filter ON dengan `--strategy` **wajib** (pemenang A1). Menyimpang butuh `--allow-preset-override` dan dicatat di manifest. | Selesai |
+| D6 | Keluaran few-shot dan target training memakai `sort_keys=True` (urutan alfabet: `abstain_reason` lebih dulu). | Few-shot memakai urutan kontrak (`answer` lebih dulu). Target training B5 **belum** diselaraskan. | Selesai (few-shot); sisa di Fase 6 |
+| D7 | **Awalan few-shot jauh lebih besar dari perkiraan.** Estimasi awal ±1.000 token; terukur ±3.830 token (konteks contoh 2.500, jawaban 1.146, pertanyaan 182). Prompt B2 total median 8.650 token. | Format konteks v2 (baris penanda ringkas) menghemat 622 token (8.650 → 8.028). Opsi lain (buang distraktor ±1.140 token, `top_k` 5→3 ±1.540 token) **sengaja belum dipakai**: butuh pengecekan di dev dan `top_k` adalah variabel A7. | Sebagian; keputusan lanjut di Fase 4/7 |
+
+## E. Runtime dan infrastruktur
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| E1 | **`num_ctx=8192` tidak cukup.** Prompt B2 `fixed_large` median 8.006 token (maks 8.377), hierarchical maks 10.165; ditambah jatah keluaran 768 dan satu repair, kebutuhan terburuk ±12.000. | `DEFAULT_NUM_CTX = 12288` (CLI, B5, `serve.yaml`); skrip `scripts/measure_prompt_tokens.py` dan `docs/prompt_token_report.json`; `max_seq_length` training B5 minimal **11.264** (rencana lama 6.144 tidak cukup). Tes menjaga `DEFAULT_NUM_CTX ≥` rekomendasi laporan. | Selesai |
+| E2 | **Server PEFT lokal memotong prompt dari kiri tanpa tanda** (system prompt dan few-shot hilang) dan selalu melaporkan `done_reason=stop`. | Server melaporkan `prompt_truncated`, `prompt_tokens_original`, dan `done_reason` yang benar. Runner: pra-pemeriksaan eksak (tokenizer + chat template) sebelum memanggil model, `--strict-context`, dan hitungan di manifest (`n_context_overflow_risk`, `n_output_truncated`, `n_prompt_truncated`; harus 0 pada run resmi). | Selesai |
+| E3 | **Server PEFT mengabaikan `format: json`** sedangkan vLLM memakai `response_format: json_object`. Efek terukur pada B0 dev: abstain 3 sampai 4 dari 16 (Colab) vs 10 sampai 12 (lokal BF16); token total 2,5× karena banyak repair; satu item bukan JSON sama sekali. | Server melaporkan `format_enforced=false`; klien menandai `json_unenforced`; runner mencatat per item dan `n_json_unenforced` di manifest serta mencetak peringatan; notebook 01 punya gerbang `json_enforced_on_every_call`. **Aturan:** angka resmi hanya dari Colab/vLLM. | Selesai (pengaman); kesenjangan decoding lokal tetap ada |
+| E4 | **Kuantisasi 4-bit mengubah keputusan model.** B1: abstain recall 1,0 (lokal 4-bit) vs 0,5 (Colab); BF16 lokal ≈ Colab (0,42). Jumlah abstain sama (9) tetapi item berbeda. | Serving lokal memakai **BF16** (muat: puncak 4,84 GB dari 6,14 GB untuk prompt B2 ±8,4 rb token; 12 sampai 23 detik per panggilan); hasil lokal dilaporkan terpisah dan tidak dipakai untuk tuning. | Keputusan |
+| E5 | **Klaim keliru di chat: "adapter B5 v1 dilayani Ollama".** Sebenarnya v1 B4/B5 dilayani server PEFT kustom (4-bit NF4) yang meniru API Ollama. | Dikoreksi di desain §9.11 M. Server itu adalah jalur serving lokal B5 yang terbukti (adapter dipasang langsung, tanpa konversi GGUF). | Selesai (dokumen) |
+| E6 | **Qdrant embedded (`path=`) tidak didukung kode**; lokal memakai image GPU pada `compose.yaml`. | Colab memakai **biner** Qdrant v1.20.2 (versi sama dengan compose); snapshot 1,18 GB disimpan di Drive. `qdrant_data_v1_legacy` (lokal) memuat `doc_id` lama: jangan dipakai. | Selesai |
+| E7 | **Risiko pemasangan vLLM di Colab (Python 3.13, torch cu130).** | vLLM dipasang di lingkungan terisolasi `uv` + Python 3.12; hasil: vLLM **0.35.0** menyala di L4 dalam 155 detik. Jalur cadangan server PEFT BF16 tersedia (`BACKEND_MODE='peft'`). | Selesai |
+| E8 | **Kecocokan tokenizer dan chat template** (pra-pemeriksaan hanya benar bila sama dengan server). | Gerbang di notebook 01: prompt B1 "Apa itu SKS?" = **1.486** token pada laptop, hitungan Colab, dan laporan vLLM. Prompt B1 identik di ketiga stack (73.287 token pada 3 run). | Selesai |
+| E9 | **`uv venv` tidak punya `pip`**: `pip freeze` gagal diam-diam, hash lock lingkungan vLLM kosong. | Notebook memakai `uv pip freeze`, menolak lanjut bila kosong, mencatat `vllm_env_torch`. **Lock hasil run Colab pertama masih kosong** dan harus dilengkapi. | Sebagian |
+| E10 | **Versi pustaka berbeda:** sentence-transformers Colab 5.7.0 vs laptop 6.3.0 (API aktivasi reranker berbeda). | Kode menangani kedua nama argumen; versi Colab dikunci di `environment_colab.lock.json` setelah lock lengkap. | Sebagian |
+| E11 | T4 tidak mendukung BF16. | Notebook menolak GPU tanpa BF16 (rancangan memakai BF16 untuk semua konfigurasi). | Selesai |
+
+## F. Komponen cacat v1 yang dijadwalkan (belum dikerjakan)
+
+Temuan audit yang **belum diperbaiki** dan menunggu fasenya; jangan menganggapnya selesai.
+
+| # | Masalah | Fase | Rencana ringkas |
+|---|---|---|---|
+| F1 | **Verifier B4:** overlap leksikal membuang token <4 huruf (`sks`, `cpl`, `3`); semua-atau-tidak-sama-sekali membunuh jawaban; repair mengirim `raw_output` lama dan memperbaiki output yang sudah abstain. | 5 | Verifier NLI independen (`mDeBERTa-v3-base-mnli-xnli`) dengan jendela kalimat (premis ≤512 token), menghapus klaim tak didukung alih-alih abstain total |
+| F2 | **Sufficiency B4:** `retry_rate = 0%` karena skor `diversity` memberi 0,30 gratis; regex `"dan"` memecah nama mata kuliah. | 5 | Skor dari probabilitas reranker + margin + cakupan entitas, dikalibrasi di dev (target retry ≈0 di easy, 30 sampai 50% di multi-hop/temporal) |
+| F3 | **Data dan training B5 v1:** konteks 1 sampai 2 passage bersih (pergeseran 3×), melatih halusinasi `version`/`sks`, bug split titik dua, `weight_decay` tidak diteruskan, sampel 11 fakultas merusak uji OOD. | 6 | Data v4 dari retriever nyata (5 chunk + distraktor), tanpa FEB/FH/FMIPA, `train_core_strict`, TRL SFT LoRA BF16, `max_seq_length ≥ 11.264` |
+| F3b | Target training B5 masih `sort_keys=True`; harus selaras dengan urutan kontrak few-shot dan prompt B4. | 6 | |
+| F4 | **B6 dan red-team belum ada.** | 7 dan 8 | 4 tool read-only, `max_tool_steps=3`, anggaran bukti (`max_evidence_tokens`, bukan `max_total_tokens=6000`), 20 fixture red-team |
+| F5 | **Serving UI + API belum ada.** | 8 | FastAPI + Gradio lokal (BF16), fallback, log JSONL; evaluasi tumpukan lokal dilaporkan terpisah |
+
+---
+
+## Koreksi atas klaim yang pernah keliru (jangan dipercaya bila ditemukan di catatan lama)
+
+Selama pengerjaan beberapa pernyataan awal ternyata salah dan sudah dikoreksi. Daftar ini mencegah angka lama bertahan:
+
+1. "Jenjang kosong" sebagai cacat data: **tidak terbukti**.
+2. "Drive masih menyimpan versi lama": data di Drive ternyata cocok dengan lokal; yang berbeda hanya berkas PII lama (masih perlu diganti).
+3. "11 dokumen ber-NIP": yang benar **12** (satu memakai format berspasi). "23 dokumen bertelepon": regex naif memberi positif palsu; yang benar **4** (berkata kunci).
+4. "ADR: Qdrant embedded cukup di Colab": **tidak benar**; kode hanya mendukung `QdrantClient(url=...)`.
+5. Rencana awal mengubah 7 qrels unanswerable menjadi 0: **dibatalkan** (A6).
+6. "Alur adapter lewat Ollama terbukti di v1": **salah**, itu server PEFT (E5).
+7. "98 item v1 dengan `prompt_tokens` > 8192 kemungkinan terpotong": **salah**. Itu penjumlahan beberapa panggilan (repair); panggilan tunggal v1 maksimum 3.558 token. 73% item B4/B5 v1 membutuhkan repair.
+8. "Prompt baru sama besarnya dengan v1" dan "awalan few-shot ±1.000 token": **keliru**. Per panggilan v1 ±3.400 token vs ±8.000 sekarang; awalan few-shot ±3.830.
+9. "Ada batas 6.000 token di requirements": **tidak ada**. `NLP_IR.pdf` hanya menyebut 2k vs 6k sebagai *contoh* dua level ablasi A7; `max_total_tokens=6000` pada B6 adalah pilihan internal lama (sudah diganti).
+10. Estimasi waktu embedding "10 sampai 30 menit": **terukur ±36 menit** di L4. Estimasi waktu lokal "±40 menit per konfigurasi test": terlalu optimistis; prompt B2 lokal 12 sampai 23 detik per panggilan, dan repair bisa 2 sampai 3 panggilan per item.
+11. Pemeriksaan kebenaran metrik IR dengan BM25 pernah memakai ke-75 query answerable termasuk split `test` (agregat). Angkanya tidak dipakai memilih apa pun; jangan diulang.
+
+## Pelajaran praktis untuk penerus
+
+- **Ukur dulu, baru putuskan angka** (batas passage, `num_ctx`, budget token): tebakan awal meleset 2 sampai 3 kali di tiga tempat.
+- Perbedaan **mode decoding dan presisi bisa lebih besar daripada perbedaan konfigurasi B** yang sedang dibandingkan. Satu kondisi decoding untuk semua B.
+- **Uji negatif itu penting:** validator, filter, dan kutipan fuzzy masing-masing punya tes yang membuktikan pelanggaran *tertangkap*, bukan hanya data bersih yang lolos.
+- Jangan mengubah prompt yang sudah dijalankan; jangan mengubah benchmark terkunci; jangan menyentuh `test` sebelum gerbang hijau.

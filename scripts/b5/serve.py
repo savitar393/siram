@@ -35,6 +35,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--model-name", type=str, default=None, help="Nama model di /api/tags")
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--host", type=str, default=None)
+    parser.add_argument("--no-4bit", action="store_true", help="Muat model 16-bit (BF16) tanpa kuantisasi NF4, mis. di Colab")
+    parser.add_argument("--revision", type=str, default=None, help="Revisi Hugging Face model dasar (menimpa config)")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
 
@@ -57,6 +59,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         updates["port"] = int(args.port)
     if args.host:
         updates["host"] = args.host
+    if args.no_4bit:
+        updates["load_in_4bit"] = False
+    if args.revision:
+        updates["model_revision"] = args.revision
     if updates:
         cfg = replace(cfg, **updates)
 

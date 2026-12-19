@@ -173,7 +173,11 @@ def reciprocal_rank_fusion(
             fused[cid]["rrf_score"] += rrf_contrib
             fused[cid]["score"] = fused[cid]["rrf_score"]
 
+    # Skor RRF maksimum yang mungkin: dokumen peringkat 1 di kedua daftar. Pembagian ini membuat
+    # `rrf_norm` berada di (0, 1], tidak bergantung pada isi kandidat, dan konsisten antar query.
+    max_rrf = (w_dense + w_bm25) / (rrf_k + 1)
     ranked = sorted(fused.values(), key=lambda x: x["rrf_score"], reverse=True)
     for idx, rec in enumerate(ranked, start=1):
         rec["rrf_rank"] = idx
+        rec["rrf_norm"] = min(1.0, rec["rrf_score"] / max_rrf) if max_rrf > 0 else 0.0
     return ranked[:top_k]
