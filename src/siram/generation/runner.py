@@ -529,6 +529,7 @@ def run_generation(
     b6_parent: str | None = None,
     b6_tools: int = 6,
     b6_budget: int = 4000,
+    b6_version: str = "v1",
 ) -> List[RunSummary]:
     """Jalankan ``runs`` run independen untuk satu konfigurasi B pada satu split."""
     config_name = resolve_config_name(config_name)
@@ -561,7 +562,16 @@ def run_generation(
             getattr(token_counter, "count_messages", None)
         ):
             raise ValueError("B6 membutuhkan --b6-parent dan tokenizer dengan count_messages")
-        policy = Policy(b6_parent, b6_tools, b6_budget)
+        if b6_version == "v2":
+            from siram.generation.b6_v2 import AgentV2, PolicyV2
+
+            agent_class = AgentV2
+            policy = PolicyV2(b6_parent, b6_tools, b6_budget)
+        elif b6_version == "v1":
+            agent_class = Agent
+            policy = Policy(b6_parent, b6_tools, b6_budget)
+        else:
+            raise ValueError("Versi B6 tidak dikenal")
         if (
             not cfg.adaptive.use_verifier
             or cfg.adaptive.verifier != "nli"
@@ -583,8 +593,8 @@ def run_generation(
             raise ValueError("Parent b4 menggunakan --model qwen3-1.7b")
         if any(cfg.run_dir(config_name, i).exists() for i in range(1, runs + 1)):
             raise ValueError("Direktori run B6 sudah ada. Pisahkan setiap kondisi A5.")
-        catalog = Catalog(cfg.processed_dir) if policy.tools else None
-    elif b6_parent is not None or b6_tools != 6 or b6_budget != 4000:
+        catalog = Catalog(cfg.processed_dir) if policy.tools or b6_version == "v2" else None
+    elif b6_parent is not None or b6_tools != 6 or b6_budget != 4000 or b6_version != "v1":
         raise ValueError("Opsi B6 hanya untuk --config b6")
 
     records = load_split_records(cfg.benchmark_dir, split)
@@ -735,7 +745,7 @@ def run_generation(
             else:
                 retrieval_s = 0.0
             if policy:
-                agent = Agent(policy, catalog, retriever, query, passages, run_cfg, token_counter, context_limit)
+                agent = agent_class(policy, catalog, retriever, query, passages, run_cfg, token_counter, context_limit)
                 if blocked:
                     agent.reason = "Permintaan ditolak oleh pemeriksaan masukan."
                     agent.events.append("input_blocked")

@@ -92,6 +92,14 @@ def build() -> str:
         out.append(f"    tool_count: {size}")
         out.append(f"    fingerprint_sha256: {scalar(meta['controller_sha256'])}")
         out.append(f"    system: {block(controller_prompt(size), 6)}")
+    from siram.generation import b6_v2
+
+    for size in (4, 5, 6):
+        meta = b6_v2.PolicyV2("b4", size).describe()
+        out.append(f"  - prompt_id: {scalar(b6_v2.PROMPT_ID)}")
+        out.append(f"    tool_count: {size}")
+        out.append(f"    fingerprint_sha256: {scalar(meta['controller_sha256'])}")
+        out.append(f"    system: {block(b6_v2.controller_prompt(size), 6)}")
     return "\n".join(out) + "\n"
 
 

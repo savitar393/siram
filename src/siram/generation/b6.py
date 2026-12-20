@@ -214,9 +214,19 @@ class Agent:
             {"role": "system", "content": controller_prompt(self.policy.tools)},
             {"role": "user", "content": encode(payload)},
         ]
+        content = self._request(client, messages)
+        if content is None:
+            return False
+        action = parse_action(content, self.policy.tools)
+        if action is None:
+            self.events.append("finish")
+            return False
+        return self._execute(*action)
+
+    def _request(self, client, messages):
         if self.counter.count_messages(messages) + 256 > self.limit:
             self.events.append("controller_context_cap")
-            return False
+            return None
         result = client.chat(
             messages,
             options={**self.cfg.sampling.to_options(), "num_predict": 256},
@@ -235,12 +245,10 @@ class Agent:
             or result.json_unenforced
         ):
             self.events.append("controller_incomplete")
-            return False
-        action = parse_action(result.content, self.policy.tools)
-        if action is None:
-            self.events.append("finish")
-            return False
-        name, args = action
+            return None
+        return result.content
+
+    def _execute(self, name, args):
         signature = (name, encode(args.model_dump()))
         if signature in self.seen:
             raise Denied("duplicate_call")

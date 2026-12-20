@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 COLAB = ROOT / "notebooks/colab"
 BASE = "cba087dc8ea7a567dc58d2c033e80ff16dbd481f"
+V1 = "6feb8440a86a4ed99762b34b64edfe2477d68b96"
 FILES = [
     "src/siram/generation/config.py",
     "src/siram/generation/runner.py",
@@ -24,22 +25,28 @@ FILES = [
 ]
 
 
-def source_diff():
+def source_diff(base=BASE, files=FILES, revision=V1):
     tracked = set(
         subprocess.check_output(
-            ["git", "ls-tree", "-r", "--name-only", BASE], cwd=ROOT, text=True
+            ["git", "ls-tree", "-r", "--name-only", base], cwd=ROOT, text=True
         ).splitlines()
     )
     patch = []
-    for name in FILES:
+    for name in files:
         before = (
-            subprocess.check_output(["git", "show", f"{BASE}:{name}"], cwd=ROOT).decode(
+            subprocess.check_output(["git", "show", f"{base}:{name}"], cwd=ROOT).decode(
                 "utf8"
             )
             if name in tracked
             else ""
         )
-        after = (ROOT / name).read_text(encoding="utf8")
+        after = (
+            subprocess.check_output(
+                ["git", "show", f"{revision}:{name}"], cwd=ROOT
+            ).decode("utf8")
+            if revision
+            else (ROOT / name).read_text(encoding="utf8")
+        )
         if after == before:
             continue
         patch.append(f"diff --git a/{name} b/{name}\n")
@@ -216,5 +223,104 @@ PROVENANCE['adapter_sha256'] = HASHES
     return json.dumps(source, indent=2, ensure_ascii=False) + "\n"
 
 
+V2_FILES = [*FILES, "src/siram/generation/b6_v2.py", "scripts/audit_phase7_a5.py"]
+V2_NAME = "07b_Phase7_B6_v2_A5.ipynb"
+
+
+def build_v2():
+    """Reuse the reviewed v1 environment cells. Only the 07b diff targets the working tree."""
+    notebook = json.loads((COLAB / "07_Phase7_B6_A5.ipynb").read_text(encoding="utf8"))
+    cells = notebook["cells"]
+
+    def src(i):
+        return "".join(cells[i]["source"])
+
+    def put(i, content):
+        code = textwrap.dedent(content).strip() + "\n"
+        if cells[i]["cell_type"] == "code":
+            ast.parse(code)
+            cells[i].update(outputs=[], execution_count=None)
+        cells[i]["source"] = code.splitlines(True)
+
+    put(
+        0,
+        """
+    # 07b · B6 v2 dan ablasi A5 pada dev
+    Gunakan runtime GPU baru (A100 untuk menyamai 07, atau L4) dan Drive yang sama dengan 06b.
+    Jalankan semua sel berurutan. Tidak perlu menjalankan ulang 07 atau melatih adapter.
+    Qwen memilih aksi dari daftar berbasis pertanyaan dan metadata. B4 current dijalankan ulang
+    bersama keempat kondisi A5. Total 240 item-run. Jika runtime terputus, mulai sesi baru.
+    Arsip 07 tetap terpisah. Hasil ini eksploratif karena v2 dirancang setelah audit dev.
+    """,
+    )
+    put(1, 'PARENT_ARM = "b4_current"\nPARENT = "b4"\nPLANNER = "none"')
+    put(
+        2,
+        src(2)
+        .replace(BASE, V1)
+        .replace("siram7", "siram7b")
+        .replace("work7", "work7b")
+        .replace("phase7_a5", "phase7b_a5")
+        .replace("Fase 7,", "Fase 7b,")
+        .replace("notebook 07'", "notebook 07b'"),
+    )
+    patch = source_diff(V1, V2_FILES, revision=None)
+    digest = hashlib.sha256(patch.encode()).hexdigest()
+    lines = "\n".join("    " + repr(line) for line in patch.splitlines(True))
+    put(
+        3, f"# Diff B6 v2 dari revisi 07\nPATCH = (\n{lines}\n)\nPATCH_SHA = {digest!r}"
+    )
+    put(
+        4,
+        src(4)
+        + """
+PROVENANCE.update(agent_version="v2", experiment="phase7b_a5")
+""",
+    )
+    put(
+        8,
+        src(8)
+        .replace("phase7_a5", "phase7b_a5")
+        .replace("'phase': '7'", "'phase': '7b'"),
+    )
+    put(9, src(9).replace("'--parent',PARENT", "'--version','v2','--parent',PARENT"))
+    report = src(11).replace("phase7_a5_summary.json", "phase7b_a5_summary.json")
+    put(
+        11,
+        report.replace(
+            "shutil.copyfile(ARCHIVE/name, MANIFESTS/name)",
+            """
+assert report['agent_version']=='v2' and report['split']=='dev' and report['dev_sha256']==DEV_SHA
+# Audit offline, tanpa pemanggilan model atau akses test.
+subprocess.run([sys.executable,'scripts/audit_phase7_a5.py',str(out),'--output',str(ARCHIVE/'audit')],
+               cwd=REPO,check=True)
+report['audit']=read(ARCHIVE/'audit'/'trace_audit.json')
+report['technical_issues']={k:{n:v for n,v in arm['cost'].items() if n.startswith('n_') and v}
+                            for k,arm in report['arms'].items()}
+for k,arm in report['arms'].items():
+    for n in ['budget_overrun_rate','controller_errors']:
+        if arm.get('tools',{}).get(n):
+            report['technical_issues'][k][n]=arm['tools'][n]
+report['technical_ok']=not any(report['technical_issues'].values())
+print('Pemeriksaan teknis', report['technical_ok'],report['technical_issues'])
+save(ARCHIVE/name,report)
+shutil.copyfile(ARCHIVE/name, MANIFESTS/name)""",
+        ),
+    )
+    assert (
+        V1 in src(2) and "'--version','v2'" in src(9) and "report['audit']" in src(11)
+    )
+    return json.dumps(notebook, indent=2, ensure_ascii=False) + "\n"
+
+
 if __name__ == "__main__":
-    (COLAB / "07_Phase7_B6_A5.ipynb").write_text(build(), encoding="utf8", newline="\n")
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--v2", action="store_true")
+    if parser.parse_args().v2:
+        (COLAB / V2_NAME).write_text(build_v2(), encoding="utf8", newline="\n")
+    else:
+        (COLAB / "07_Phase7_B6_A5.ipynb").write_text(
+            build(), encoding="utf8", newline="\n"
+        )

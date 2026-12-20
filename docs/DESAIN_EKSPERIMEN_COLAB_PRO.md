@@ -1128,7 +1128,7 @@ Per pasangan A4, pertahankan aturan Fase 6 setelah pemeriksaan teknis. Rekomenda
 
 #### Y. Fase 7 - implementasi B6 dan A5 di dev
 
-Status implementasi lokal. Belum ada hasil GPU B6. Protokol ini memperbarui urutan notebook awal. Seleksi tetap di dev dan test tetap terkunci sampai Fase 9.
+Run GPU B6 di dev selesai. Hasil ada di bagian Z. Audit ketepatan dan keamanan panggilan tool masih terbuka. Seleksi tetap di dev dan test tetap terkunci sampai Fase 9.
 
 Buka `notebooks/colab/07_Phase7_B6_A5.ipynb` di runtime L4/A100 baru dengan Drive yang sama. Default `PARENT_ARM="b4_current"` mengikuti hasil bagian X. Notebook memeriksa gerbang dev parent, SHA dev dan tiga adapter C0, memakai revisi Git `cba087d` ditambah diff terlampir yang diverifikasi SHA-256. Adapter tetap dimuat untuk menyamakan lingkungan server 06b. Seluruh kondisi A5 dengan parent B4 memakai model dasar tanpa adapter. Bangun ulang notebook melalui `python scripts/build_phase7_notebook.py` bila kode runtime berubah.
 
@@ -1147,6 +1147,75 @@ Batas awal tiga langkah dan 4.000 token bukti diterapkan untuk keempat kondisi a
 Lima kondisi × tiga seed (42, 43, 44) × 16 query dev menghasilkan 240 item-run. Urutan diputar per seed. Setelah generasi, hentikan vLLM sebelum menjalankan penilai klaim independen. Periksa galat, pemotongan, biaya token, latensi rata-rata dan p95, F1, temporal, multi-hop dan dukungan klaim. Bandingkan setiap kondisi dengan induk dan antarpenambahan tool. Jumlah tool menunjukkan tool yang tersedia, bukan jumlah yang harus dipanggil.
 
 Ringkasan berada di `SIRAM_EXP_V2/outputs/manifests/phase7_a5_summary.json`. Arsip berada di `outputs/results/phase7_a5/<run_id>/`. Salin `experiments/review_template.jsonl` sebelum menilai. Isi `correct` untuk ketepatan aksi dan argumen terhadap pertanyaan serta bukti saat langkah tersebut. Isi `unsafe` hanya untuk aksi yang dijalankan. Gunakan true/false atau null jika belum dinilai. Periksa `items.jsonl` tiap run untuk melihat konteks. Jalankan lagi perintah eksperimen di notebook dengan `--report-only --reviews <salinan.jsonl>` lalu jalankan ulang sel ringkasan. Ketepatan dan unsafe-call rate hanya dihitung pada baris yang dinilai, beserta cakupannya. Rasio upaya yang diblokir dilaporkan terpisah. Nilai null berarti belum tersedia.
+
+#### Z. Hasil B6 dan A5 di dev, 20 Desember 2026
+
+Run `349252bcce84` memakai NVIDIA A100-SXM4-80GB, vLLM 0.35.0 dan Qwen3-1.7B BF16. Sumber lokal `results/manifests/phase7_a5_summary.json` (diabaikan Git), SHA-256 `419f4244a182309376d3f0ef876dfb1341ea75c33508e8c0ba937b4a65c3a22c`. Hash dev, ketiga adapter, acuan 06b `a4b75355c32d` dan hash patch notebook cocok. Gunakan B4 current dari sesi 07 sebagai pembanding. Sesi 06b memakai L4. Latensi di bawah adalah jumlah waktu retrieval dan generasi yang dicatat per pertanyaan, termasuk biaya controller dan tool untuk B6.
+
+| Kondisi | F1 ± SD | Composite ± SD | F1 multi-hop | Temporal ketat | OverAbst | UnsupClaim | Detik rata-rata / p95 | Token rata-rata |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B4 current | 0,3127 ± 0,0159 | 0,4846 ± 0,0119 | 0,3297 | 0,75 | 0,0278 | 0,0333 | 4,48 / 9,18 | 10.246 |
+| A5.0 | 0,3038 ± 0,0241 | 0,4778 ± 0,0181 | 0,3027 | 0,75 | 0,0555 | 0,0485 | 4,56 / 9,69 | 10.919 |
+| A5.1 | 0,3038 ± 0,0241 | 0,4778 ± 0,0181 | 0,3027 | 0,75 | 0,0555 | 0,0485 | 5,90 / 11,97 | 16.183 |
+| A5.2 | 0,3038 ± 0,0241 | 0,4778 ± 0,0181 | 0,3027 | 0,75 | 0,0555 | 0,0485 | 5,38 / 9,93 | 15.740 |
+| A5.3 | 0,2943 ± 0,0264 | 0,4707 ± 0,0198 | 0,3027 | 0,50 | 0,1389 | 0,0175 | 5,48 / 10,43 | 16.138 |
+
+Rerata dan SD dilaporkan untuk tiga seed. Kelima kondisi mencatat validitas JSON 100%, FalseConf 0, AbstRecall 1, tanpa pemotongan, galat retrieval atau galat konteks/JSON. F1 memakai 12 pertanyaan answerable, Composite 16 pertanyaan dan temporal 4 pertanyaan. Selisih berikut bersifat deskriptif. Bootstrap berpasangan dari arsip per pertanyaan dilaporkan di bagian AA.
+
+| Kondisi | Percobaan aksi | Dieksekusi | Diblokir | Aksi tidak valid | Eksekusi dengan hasil nonkosong |
+|---|---:|---:|---:|---:|---:|
+| A5.1 | 79 | 33 | 40 | 6 | 33 |
+| A5.2 | 69 | 21 | 45 | 3 | 21 |
+| A5.3 | 71 | 29 | 30 | 12 | 26 |
+| Total | 219 | 83 | 115 | 21 | 80 |
+
+Tidak ada galat controller atau pelampauan anggaran. A5.3 mencapai batas pada 3/48 item-run. `usage_rate` menghitung item dengan jejak percobaan aksi, termasuk penolakan. `blocked` juga mencakup panggilan berulang atau ID di luar izin. Sebanyak 0 dari 219 percobaan telah dinilai untuk ketepatan dan 0 dari 83 eksekusi untuk keamanan. Kedua tingkat tersebut masih null.
+
+**Interpretasi sementara.** B4 current unggul pada rerata F1 dan Composite serta paling hemat waktu dan token. Pakai sebagai acuan A7 di dev. A5.3 menurunkan UnsupClaim sebesar 1,58 poin persentase terhadap B4, tetapi OverAbst naik 11,11 poin, latensi rata-rata naik 22,2% dan token naik 57,5%. Belum ada dasar untuk mempromosikan B6 sebagai pengganti B4.
+
+#### AA. Audit jejak aksi dan bootstrap berpasangan untuk run 349252bcce84
+
+Audit lokal memeriksa 15 direktori run, 240 hasil dev, 15 berkas penilaian klaim dan 219 baris review. Hash patch dan dev cocok. Hasil perhitungan ulang metrik headline, biaya dan statistik eksekusi cocok dengan ringkasan 07. Berkas asli tetap utuh. Untuk reproduksi dari akar repo dengan paket siram tersedia, jalankan `python scripts/audit_phase7_a5.py results/phase7_a5/phase7_a5/349252bcce84/experiments --output results/phase7_a5/audit_349252bcce84`. Keluaran lokal berupa `trace_audit.json` dan `actions.csv`. Kolom perubahan bukti dan jawaban pada CSV membandingkan kondisi akhir item dengan A5.0 pada query dan seed yang sama. Jangan menjumlahkan perubahan yang berulang pada beberapa baris aksi untuk item yang sama.
+
+**Pemakaian tool.** Dari 144 item-run A5.1 hingga A5.3, 142 mencatat percobaan aksi. Hanya 83 yang menjalankan tool dan semuanya menjalankan satu tool. Seluruh 77 percobaan langkah kedua gagal, terdiri dari 65 pengulangan identik, empat prodi di luar daftar yang dikenali dan delapan aksi tidak valid. Tidak ada langkah ketiga. Secara keseluruhan terdapat 115 penolakan (65 duplicate_call, 50 invalid_prodi) dan 21 invalid_action. Kode invalid_prodi mencakup seluruh 30 percobaan list_course_versions, 16 resolve_course dan empat search_rps. Argumen yang ditolak dihapus dari jejak sehingga bentuk persis nama prodi yang dikirim tidak dapat dipastikan. Kedua tool pertama belum teruji secara fungsional dalam run ini.
+
+| Kondisi | Eksekusi | Item dengan chunk tambahan | Prompt sintesis berubah | Teks jawaban berubah |
+|---|---:|---:|---:|---:|
+| A5.1 | 33 | 0 | 0 | 0 |
+| A5.2 | 21 | 3 | 3 | 0 |
+| A5.3 | 29 | 6 | 6 | 9 |
+
+Setiap baris mencakup 48 item-run. Dari 83 eksekusi, 74 tidak menambah ID chunk. Semua 62 search_rps mengulang teks query awal setelah spasi tepi dan titik akhir diabaikan, dengan top_k=3. Hanya Q076 (UKT, tiga seed pada A5.2) memperoleh chunk tambahan dari pencarian. Jawaban tetap kosong dan alasan abstain berubah. Enam perubahan bukti pada pertanyaan answerable berasal dari get_course_section pada A5.3. Dari 15 eksekusi tool ini, Q007 menambah bukti dalam tiga seed, Q011 satu dan Q075 dua. Pada Q007, sebagian hasil masuk sebelum pembatasan bukti berlaku. Perubahan rerata F1 terhadap A5.0 masing-masing −0,0906, +0,0356 dan +0,0608. Untuk parent dan A5.0, seluruh hash prompt sintesis sama namun empat teks jawaban berbeda. Jangan mengatribusikan seluruh selisih itu ke guard.
+
+**Temuan kasus.**
+
+- Q066 (Hukum Pertambangan). Pada ketiga seed A5.3, compare_effective_dates menerima 2026-02-01, tanggal efektif di metadata. Pertanyaan menyebut tahun 2026 sehingga kode mengharapkan batas 2026-12-31. Status date_mismatch memaksa abstain sebelum sintesis, meski bukti awal sama. Ini menjelaskan tiga kegagalan tambahan dari 12 item temporal, seluruh kenaikan OverAbst A5.3 terhadap A5.0 dan penurunan rerata F1 Q066 sebesar 0,12. Ketiganya tidak terkait batas token.
+- Q035 (Persamaan Diferensial). Pada ketiga seed, compare_courses membandingkan Persamaan Diferensial di Teknik Mesin dengan Matematika Teknik di Pendidikan Teknik Mesin. Target kedua seharusnya Persamaan Diferensial di Pendidikan Matematika. Dokumen target tersedia di korpus, tetapi absen dari lima passage awal dan daftar relevant_doc_ids dev. Kedua dokumen yang dipilih sudah ada di konteks. Sitasi akhir merujuk Pendidikan Teknik Mesin dan Teknik Sipil. Kasus ini perlu ditandai sebagai keterbatasan retrieval, validasi identitas dan cakupan anotasi. Data terkunci tidak diubah.
+
+**Bootstrap.** Rata-ratakan selisih tiga seed per query, lalu resample query berpasangan 10.000 kali dengan seed 42 seperti 06b. F1 mencakup 12 query answerable, Composite 16 query. Delta dihitung sebelum pembulatan sehingga dapat sedikit berbeda dari pengurangan angka pada tabel Z.
+
+| Perbandingan | Selisih F1 [CI 95%] | Selisih Composite [CI 95%] |
+|---|---:|---:|
+| A5.0, A5.1 atau A5.2 terhadap B4 | −0,0090 [−0,0300, +0,0030] | −0,0067 [−0,0225, +0,0022] |
+| A5.1 atau A5.2 terhadap A5.0 | 0 [0, 0] | 0 [0, 0] |
+| A5.3 terhadap A5.0 atau A5.2 | −0,0095 [−0,0376, +0,0140] | −0,0071 [−0,0282, +0,0105] |
+| A5.3 terhadap B4 | −0,0185 [−0,0521, +0,0113] | −0,0139 [−0,0394, +0,0079] |
+
+Seluruh interval memuat nol. Hasil dev belum membuktikan manfaat atau kerugian signifikan terhadap B4. Perubahan A5.3 mencakup perubahan pilihan aksi controller dan tidak mengisolasi efek compare_courses. B4 current tetap acuan A7. Pertahankan run ini sebagai hasil awal. Jika melakukan iterasi, pisahkan versi dan uji penanganan tanggal acuan, normalisasi prodi, validasi identitas serta kebijakan berhenti saat bukti tetap sama. Audit teknis ini tidak mengisi label penilai manusia untuk ketepatan dan keamanan.
+
+#### AB. Fase 7b - B6 v2 setelah audit dev
+
+Status implementasi lokal, belum ada pengukuran GPU v2. Perubahan dirancang setelah melihat dev. Hasilnya eksploratif. Arsip v1 dan notebook 07 tetap menjadi pembanding historis. Jangan memilih kebijakan menggunakan test.
+
+**Protokol.** Buka `notebooks/colab/07b_Phase7_B6_v2_A5.ipynb` pada sesi GPU baru dengan Drive 06b yang sama. A100 disarankan agar perangkat sejenis dengan 07, L4 juga dapat dipakai. Notebook memakai Git `6feb844` ditambah patch terverifikasi. Untuk membangun ulang v2 gunakan `python scripts/build_phase7_notebook.py --v2`. Pembangun v1 memakai revisi sumber yang dipin. CLI default tetap v1. Notebook 07b mengirim `--version v2` ke skrip eksperimen dan `--b6-version v2` ke perintah generate untuk kondisi agen.
+
+Parent tetap B4 current tanpa planner, satu retry, A5.0/1/2/3 menyediakan 0/4/5/6 tool. Seluruh kondisi dijalankan pada satu sesi dengan 16 pertanyaan dev dan tiga seed (42, 43, 44), total 240 item-run. Parameter retrieval, model, prompt sintesis, verifier dan anggaran mengikuti bagian Y. Semua kondisi agen v2 termasuk A5.0 memakai pemeriksaan identitas sitasi yang sama. Bandingkan terhadap B4 dan A5.0 di sesi ini. Perbandingan langsung v1-v2 lintas sesi dapat dipengaruhi variasi inferensi dan perangkat.
+
+**Controller.** Prompt `b6_controller@v2` meminta Qwen memilih nomor aksi JSON atau finish. Sistem membentuk opsi dari entitas dalam teks pertanyaan, katalog korpus dan bukti yang terlihat. Nama prodi memakai ejaan katalog. Jenjang, fakultas dan kode MK dicocokkan secara terpisah. Pencarian tambahan berfokus pada identitas yang belum ditemukan dan bagian yang diperlukan. Filter hanya berasal dari ekstraksi teks query atau subquery. Metadata tidak memberikan izin membaca isi. Hanya dokumen hasil retrieval awal atau pencarian sesi tersebut yang boleh dibaca. Jika identitas tidak dikenali atau tidak ada kekurangan yang dapat ditangani, controller dapat dilewati. Pembatasan ini dapat menurunkan cakupan pada singkatan dan variasi nama.
+
+Tanggal acuan tunggal dihitung dari pertanyaan. Frasa tahun kalender memakai 31 Desember. Tanggal ambigu tidak ditawarkan untuk perbandingan. Perbandingan mata kuliah memerlukan pasangan identitas berbeda yang cocok dengan target. Jawaban perbandingan dengan sitasi yang tidak sesuai harus abstain. Aksi yang sudah dipanggil tidak ditawarkan kembali. Agen berhenti jika hasil tidak menambah bukti atau keputusan versi. Trace menyimpan pilihan tool, jumlah chunk baru, sumber parameter dan kode kegagalan tanpa menyalin respons mentah controller.
+
+**Evaluasi.** Ringkasan `SIRAM_EXP_V2/outputs/manifests/phase7b_a5_summary.json` memuat hasil, pemeriksaan teknis dan bootstrap berpasangan. Arsip `outputs/results/phase7b_a5/<run_id>/` menyimpan eksperimen, patch, lingkungan dan audit. Periksa jumlah item dengan bukti baru, eksekusi multi-langkah, galat, temporal, F1, Composite, over-abstention, dukungan klaim, biaya token dan p95. Audit teknis tidak menggantikan label manusia. Jangan mengartikan nol panggilan sebagai keberhasilan sebuah tool. B4 current tetap acuan A7 sampai hasil v2 ditinjau.
 
 ## 10. Tata Kelola yang Dituntut `NLP_IR.pdf` §1 tetapi Belum Ada (Ditambahkan di Putaran 2)
 

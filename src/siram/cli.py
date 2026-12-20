@@ -790,6 +790,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             b6_parent=args.b6_parent,
             b6_tools=args.b6_tools,
             b6_budget=args.b6_evidence_tokens,
+            b6_version=args.b6_version,
             token_counter=token_counter,
             nli_scorer=nli_scorer,
         )
@@ -1234,6 +1235,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--b6-parent", choices=["b4","b5"], help="Parent yang dipilih di dev")
     p_gen.add_argument("--b6-tools", type=int, choices=[0,4,5,6], default=6, help="Kondisi A5")
     p_gen.add_argument("--b6-evidence-tokens", type=int, default=4000)
+    p_gen.add_argument("--b6-version", choices=["v1", "v2"], default="v1")
     p_gen.add_argument("--split", type=str, default="test", choices=["train", "dev", "test", "all"])
     p_gen.add_argument("--runs", type=int, default=3)
     p_gen.add_argument("--limit", type=int, default=None)

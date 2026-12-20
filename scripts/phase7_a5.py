@@ -79,6 +79,8 @@ def command(opts, arm, seed):
     ]
     if size is not None:
         args += [
+            "--b6-version",
+            getattr(opts, "version", "v1"),
             "--b6-parent",
             opts.parent,
             "--b6-tools",
@@ -109,6 +111,7 @@ def judge_command(opts):
 
 
 def summarize(opts):
+    version = getattr(opts, "version", "v1")
     dev = opts.benchmark_dir / "benchmark_dev.jsonl"
     dev_sha = hashlib.sha256(dev.read_bytes()).hexdigest()
     gold = load_gold_map(dev)
@@ -157,6 +160,13 @@ def summarize(opts):
                 raise ValueError(f"Konfigurasi berbeda {rd}")
             if size is not None:
                 meta = manifest["agent"]
+                if meta.get("version", "v1") != version:
+                    raise ValueError(f"Versi B6 berbeda {rd}")
+                if version == "v2":
+                    from siram.generation.b6_v2 import PolicyV2
+
+                    if meta != PolicyV2(opts.parent, size, opts.budget).describe():
+                        raise ValueError(f"Controller v2 berbeda {rd}")
                 if (
                     meta["parent"],
                     meta["tool_count"],
@@ -250,15 +260,18 @@ def summarize(opts):
             "split": "dev",
             "dev_sha256": dev_sha,
             "budget": opts.budget,
+            "agent_version": version,
             "arms": results,
             "delta": deltas,
         },
-        opts.output / "phase7_a5_summary.json",
+        opts.output
+        / ("phase7b_a5_summary.json" if version == "v2" else "phase7_a5_summary.json"),
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", choices=["v1", "v2"], default="v1")
     parser.add_argument("--parent", required=True, choices=["b4", "b5"])
     parser.add_argument("--planner", required=True, choices=["none", "entity"])
     parser.add_argument("--output", type=Path, required=True)
