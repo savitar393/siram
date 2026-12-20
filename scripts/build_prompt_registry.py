@@ -83,6 +83,15 @@ def build() -> str:
             f"  {config}: "
             + scalar({"mode": preset.mode, "strategy": preset.strategy, "use_query_filters": preset.use_query_filters})
         )
+    from siram.generation.b6 import PROMPT_ID, Policy, controller_prompt
+
+    out.append("agent_controllers:")
+    for size in (4, 5, 6):
+        meta = Policy("b4", size).describe()
+        out.append(f"  - prompt_id: {scalar(PROMPT_ID)}")
+        out.append(f"    tool_count: {size}")
+        out.append(f"    fingerprint_sha256: {scalar(meta['controller_sha256'])}")
+        out.append(f"    system: {block(controller_prompt(size), 6)}")
     return "\n".join(out) + "\n"
 
 

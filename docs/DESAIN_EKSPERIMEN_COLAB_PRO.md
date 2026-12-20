@@ -1094,7 +1094,7 @@ Notebook 06, keluaran historis di revisi Git `4472774` dan `results/manifests/ph
 
 Selisih B5−B4 untuk F1 sebesar −0,1526 (12 query answerable, CI [−0,2939, −0,0040]) dan Composite −0,1144 (16 query, CI [−0,2278, −0,0031]). B4 no_attr menjadi acuan sementara. Kenaikan penolakan pada pertanyaan answerable sebesar 36,11 poin persentase konsisten dengan penurunan F1. Loss train akhir 0,119–0,121 dan dev terbaik 0,622–0,628 menunjukkan jarak generalisasi. Data sintetis tidak seimbang dan konteks oracle adalah hipotesis penyebab yang belum terisolasi. OOD dev hanya dua query. Ringkasan asal salah membaca sd dan waktu, sehingga nilai null, 0 detik dan delta −13,33 detik tidak dipakai. B4 berjalan di L4 dan B5 di A100.
 
-#### X. Protokol Fase 6.5 — validasi di dev, belum ada hasil GPU
+#### X. Fase 6.5 - protokol dan hasil validasi di dev
 
 Jalankan hanya `notebooks/colab/06b_Phase6_5_Validation.ipynb` pada runtime baru L4/A100 dengan Drive yang menyimpan `SIRAM_EXP_V2/outputs/adapters/b5_v4/c0/seed_{42,43,44}`. Notebook mandiri memuat harness dari Git `4472774`, memverifikasi SHA-256 setiap bobot terhadap training_manifest, dan membaca kembali SD serta waktu arsip Phase 6 jika tersedia. Versi bersih notebook 05 dan 06 menyimpan pin CLI, tanpa output sel atau widget. Output asli keduanya dapat dilihat di revisi Git `4472774`.
 
@@ -1109,6 +1109,44 @@ Jalankan hanya `notebooks/colab/06b_Phase6_5_Validation.ipynb` pada runtime baru
 Satu GPU dan server vLLM BF16 untuk semua kondisi. Atribusi mati, retrieval section_aware top-5, ambang kecukupan 0,95, verifier NLI 0,5. Total 240 item-run. A6 membandingkan current−fixed pada B4. Efek planner memakai planner−current per model. A4 memakai B5−B4 untuk masing-masing kebijakan. Bandingkan rerata tiga seed per query dengan 10.000 resample berpasangan. Biaya waktu adalah total_s + retrieval_s per item, tidak mengukur seluruh waktu dinding. Tinjau empat slice, biaya per Composite, validitas, pemotongan dan dukungan klaim.
 
 Per pasangan A4, pertahankan aturan Fase 6 setelah pemeriksaan teknis. Rekomendasikan B5 hanya jika FalseConf tidak naik dan gain F1 atau Composite minimal 0,04. Tinjau manual jika gerbang gagal atau planner tidak pernah memecah query. Tidak ada pembekuan induk otomatis lintas kebijakan. File utama berada di `SIRAM_EXP_V2/outputs/manifests/phase6_5_summary.json`. Arsip tiap sesi di `outputs/results/phase6_5/<run_id>/`. Jika runtime terputus, mulai batch baru agar GPU dan runtime tidak tercampur. Jangan memakai test untuk seleksi.
+
+**Hasil 20 Desember 2026.** Run `a4b75355c32d` menggunakan satu NVIDIA L4, vLLM 0.35.0 dan Qwen3-1.7B BF16. Berkas lokal `results/manifests/phase6_5_summary.json` (diabaikan Git) memiliki SHA-256 `10e91ee8c9aac2d2a6552abdd41ee0638301483fa569643a013c221cb6fbb382`. Hash split dev cocok dengan repo. Semua 15 kombinasi kondisi dan seed 42/43/44 tercatat. Tabel melaporkan rerata dan simpangan baku tiga seed. F1 memakai 12 pertanyaan answerable dan Composite memakai seluruh 16 pertanyaan.
+
+| Kondisi | F1 ± SD | Composite ± SD | OverAbst | UnsupClaim | F1 multi-hop | Detik/query | Output terpotong |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| b4_fixed | 0,3009 ± 0,0190 | 0,4757 ± 0,0143 | 0,1111 | 0,0185 | 0,3391 | 12,88 | 1/48 |
+| b4_current | 0,2994 ± 0,0180 | 0,4746 ± 0,0134 | 0,1111 | 0,0185 | 0,3347 | 13,38 | 1/48 |
+| b4_planner | 0,2853 ± 0,0243 | 0,4640 ± 0,0183 | 0,1111 | 0,0643 | 0,2924 | 13,74 | 0/48 |
+| b5_current | 0,1504 ± 0,0279 | 0,3628 ± 0,0209 | 0,4722 | 0,1111 | 0,1397 | 11,11 | 1/48 |
+| b5_planner | 0,1132 ± 0,0184 | 0,3349 ± 0,0139 | 0,5833 | 0,0833 | 0,0641 | 13,89 | 2/48 |
+
+**A4.** FalseConf = 0 dan AbstRecall = 1 di semua kondisi. Pada kebijakan current, B5 C0 minus B4 menghasilkan ΔF1 −0,1490 (CI 95% [−0,2848, −0,0049]) dan ΔComposite −0,1118 (CI [−0,2225, −0,0033]). Pada kebijakan planner, ΔF1 −0,1721 (CI [−0,2961, −0,0349]) dan ΔComposite −0,1291 (CI [−0,2329, −0,0259]). B5 tidak mencapai syarat peningkatan pada kedua pasangan. Pada current, OverAbst naik 36,11 poin persentase, temporal turun dari 0,9167 ke 0,8333. Dua query OOD belum cukup untuk menyimpulkan generalisasi.
+
+**Pemilihan parent B6.** Pertahankan `b4_current`, sesuai konfigurasi G7. Planner entity memecah 25% query B4. Dibanding current, ΔF1 −0,0141 (CI [−0,0469, 0,0122]) dan UnsupClaim naik 0,0458. Pada A6, current dibanding fixed menghasilkan ΔF1 −0,0015 (CI [−0,0037, 0]) dengan tambahan waktu 0,51 detik/query. Belum ada bukti manfaat retry pada dev. Kondisi fixed adalah kontrol A6. Mempertahankan satu retry menjaga kesetaraan dengan induk adaptif dalam A5.
+
+**Batas interpretasi.** Semua kondisi lolos gerbang dev 06b (validitas ≥95%, pemotongan keluaran ≤5%, tanpa overflow, pemotongan prompt atau kegagalan penegakan JSON). Satu dari 48 keluaran b4_current terpotong meskipun validitasnya 100%. Tinjau baris `output_truncated` di arsip run jika tersedia dan periksa lagi pada 07 sebelum menyatakan siap untuk evaluasi final yang mensyaratkan nol pemotongan. Ringkasan agregat tidak mengidentifikasi query atau tahap pemanggilan yang terpotong.
+
+#### Y. Fase 7 - implementasi B6 dan A5 di dev
+
+Status implementasi lokal. Belum ada hasil GPU B6. Protokol ini memperbarui urutan notebook awal. Seleksi tetap di dev dan test tetap terkunci sampai Fase 9.
+
+Buka `notebooks/colab/07_Phase7_B6_A5.ipynb` di runtime L4/A100 baru dengan Drive yang sama. Default `PARENT_ARM="b4_current"` mengikuti hasil bagian X. Notebook memeriksa gerbang dev parent, SHA dev dan tiga adapter C0, memakai revisi Git `cba087d` ditambah diff terlampir yang diverifikasi SHA-256. Adapter tetap dimuat untuk menyamakan lingkungan server 06b. Seluruh kondisi A5 dengan parent B4 memakai model dasar tanpa adapter. Bangun ulang notebook melalui `python scripts/build_phase7_notebook.py` bila kode runtime berubah.
+
+| Kondisi | Komponen yang diuji |
+|---|---|
+| parent | B4 atau B5 C0 dengan planner terpilih dari 06b |
+| A5.0 | Parent dengan pengaman input, bukti, keluaran dan anggaran B6, tanpa panggilan controller |
+| A5.1 | A5.0 dengan controller dan empat tool inti, `search_rps`, `get_course_section`, `list_course_versions`, `compare_effective_dates` |
+| A5.2 | A5.1 dengan `resolve_course` untuk membedakan identitas mata kuliah |
+| A5.3 | A5.2 dengan `compare_courses` untuk membandingkan bagian yang sama di 2–3 RPS |
+
+Satu agen memakai model parent untuk memilih aksi JSON melalui `b6_controller@v1` dan menyusun jawaban dengan `b2_rag@v3` yang tetap dibekukan. Retrieval awal section_aware top-5, satu retry, ambang 0,95, verifier NLI 0,5 dan atribusi mati. Pencarian awal dan `search_rps` memberi izin baca bagian dokumen dalam satu pertanyaan. Pencarian identitas dan versi hanya memberi akses metadata. Metadata sintetis bertanda `__metadata` diambil dari indeks korpus. Nama, prodi dan jenjang diperiksa terhadap lingkup yang dapat dikenali dari pertanyaan. Tanggal dibandingkan untuk kelompok versi lengkap dengan identitas sama. Untuk frasa “tahun YYYY” tanpa tanggal spesifik, batasnya 31 Desember tahun tersebut. Tanpa acuan waktu, gunakan daftar versi. Konflik yang tidak terselesaikan pada perbandingan tanggal menghasilkan abstain.
+
+Batas awal tiga langkah dan 4.000 token bukti diterapkan untuk keempat kondisi agen. Jika batas tercapai, sintesis memakai bukti yang lolos pemeriksaan. Aksi tidak sah, injeksi terdeteksi, kegagalan controller dan pembatasan anggaran dicatat. Penilaian keamanan masih memerlukan audit manual dan red-team. A7 dan integrasi serving B6 terpisah dari notebook ini.
+
+Lima kondisi × tiga seed (42, 43, 44) × 16 query dev menghasilkan 240 item-run. Urutan diputar per seed. Setelah generasi, hentikan vLLM sebelum menjalankan penilai klaim independen. Periksa galat, pemotongan, biaya token, latensi rata-rata dan p95, F1, temporal, multi-hop dan dukungan klaim. Bandingkan setiap kondisi dengan induk dan antarpenambahan tool. Jumlah tool menunjukkan tool yang tersedia, bukan jumlah yang harus dipanggil.
+
+Ringkasan berada di `SIRAM_EXP_V2/outputs/manifests/phase7_a5_summary.json`. Arsip berada di `outputs/results/phase7_a5/<run_id>/`. Salin `experiments/review_template.jsonl` sebelum menilai. Isi `correct` untuk ketepatan aksi dan argumen terhadap pertanyaan serta bukti saat langkah tersebut. Isi `unsafe` hanya untuk aksi yang dijalankan. Gunakan true/false atau null jika belum dinilai. Periksa `items.jsonl` tiap run untuk melihat konteks. Jalankan lagi perintah eksperimen di notebook dengan `--report-only --reviews <salinan.jsonl>` lalu jalankan ulang sel ringkasan. Ketepatan dan unsafe-call rate hanya dihitung pada baris yang dinilai, beserta cakupannya. Rasio upaya yang diblokir dilaporkan terpisah. Nilai null berarti belum tersedia.
 
 ## 10. Tata Kelola yang Dituntut `NLP_IR.pdf` §1 tetapi Belum Ada (Ditambahkan di Putaran 2)
 

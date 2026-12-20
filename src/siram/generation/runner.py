@@ -526,6 +526,9 @@ def run_generation(
     retrieval_preset: Optional[Dict[str, Any]] = None,
     token_counter: Optional[Callable[[str], int]] = None,
     nli_scorer: Optional[NLIScorer] = None,
+    b6_parent: str | None = None,
+    b6_tools: int = 6,
+    b6_budget: int = 4000,
 ) -> List[RunSummary]:
     """Jalankan ``runs`` run independen untuk satu konfigurasi B pada satu split."""
     config_name = resolve_config_name(config_name)
@@ -546,6 +549,43 @@ def run_generation(
 
     if runs < 1:
         raise ValueError("`runs` minimal 1 (spec meminta 3 run independen).")
+
+    policy = None
+    if config_name == "b6":
+        from siram.generation.b6 import Agent, Policy, guard_query
+        from siram.generation.b6_tools import Catalog
+
+        if split != "dev" or resume:
+            raise ValueError("B6 fase 7 hanya menerima dev tanpa resume. Gunakan direktori baru.")
+        if not b6_parent or not callable(token_counter) or not callable(
+            getattr(token_counter, "count_messages", None)
+        ):
+            raise ValueError("B6 membutuhkan --b6-parent dan tokenizer dengan count_messages")
+        policy = Policy(b6_parent, b6_tools, b6_budget)
+        if (
+            not cfg.adaptive.use_verifier
+            or cfg.adaptive.verifier != "nli"
+            or nli_scorer is None
+            or not cfg.adaptive.force_abstain_on_fail
+            or cfg.guided_json
+            or not cfg.json_mode
+        ):
+            raise ValueError("B6 membutuhkan verifier NLI, abstain, dan JSON object")
+        if (
+            cfg.retrieval.strategy != "section_aware"
+            or cfg.retrieval.mode != "hybrid_rerank"
+            or not cfg.retrieval.use_query_filters
+        ):
+            raise ValueError("B6 membutuhkan retrieval hybrid_rerank section_aware dengan filter query")
+        if b6_parent == "b5" and (runs != 1 or cfg.model != f"b5_c0_s{base_seed}"):
+            raise ValueError("Gunakan satu run per adapter b5_c0_s{seed} sesuai seed")
+        if b6_parent == "b4" and cfg.model != "qwen3-1.7b":
+            raise ValueError("Parent b4 menggunakan --model qwen3-1.7b")
+        if any(cfg.run_dir(config_name, i).exists() for i in range(1, runs + 1)):
+            raise ValueError("Direktori run B6 sudah ada. Pisahkan setiap kondisi A5.")
+        catalog = Catalog(cfg.processed_dir) if policy.tools else None
+    elif b6_parent is not None or b6_tools != 6 or b6_budget != 4000:
+        raise ValueError("Opsi B6 hanya untuk --config b6")
 
     records = load_split_records(cfg.benchmark_dir, split)
     if limit is not None and limit >= 0:
@@ -646,13 +686,16 @@ def run_generation(
             query_id = str(record.get("query_id", ""))
             query = str(record.get("query", ""))
             t0 = time.perf_counter()
+            blocked = False
+            if policy:
+                query, blocked = guard_query(query)
             passages = []
             context = None
             rewriter = None
             filters = None
             adaptive_result = None
             retrieval_error = ""
-            if retriever is not None:
+            if retriever is not None and not blocked:
                 t_ret = time.perf_counter()
                 try:
                     if uses_adaptive(config_name):
@@ -678,7 +721,7 @@ def run_generation(
                     rewriter = _rewrite_citations
                 except Exception as exc:  # noqa: BLE001 - retrieval gagal untuk satu item
                     passages = []
-                    retrieval_error = str(exc)
+                    retrieval_error = type(exc).__name__ if policy else str(exc)
                     context = build_context(
                             passages,
                             run_cfg.retrieval.max_chars_per_passage,
@@ -691,6 +734,19 @@ def run_generation(
                 )
             else:
                 retrieval_s = 0.0
+            if policy:
+                agent = Agent(policy, catalog, retriever, query, passages, run_cfg, token_counter, context_limit)
+                if blocked:
+                    agent.reason = "Permintaan ditolak oleh pemeriksaan masukan."
+                    agent.events.append("input_blocked")
+                else:
+                    agent.run(active_client)
+                passages = agent.passages
+                context = agent.context(passages)
+
+                def rewriter(obj, _p=passages):
+                    return rewrite_citations(obj, _p)
+
             messages = build_messages(prompt_id, query, fewshot_examples, context=context)
             # Pra-pemeriksaan (3.3): prompt + jatah keluaran harus muat di konteks. Server PEFT lokal
             # memotong prompt dari KIRI (system/few-shot hilang) tanpa memberi tanda, jadi pemeriksaan
@@ -707,7 +763,7 @@ def run_generation(
                     "Naikkan num_ctx/max_model_len, kurangi context_top_k, atau matikan --strict-context."
                 )
             try:
-                outcome = _call_with_repair(
+                outcome = agent.refusal() if policy and agent.reason else _call_with_repair(
                     active_client,
                     messages,
                     run_cfg,
@@ -746,6 +802,9 @@ def run_generation(
                     citation_rewriter=rewriter,
                     nli_scorer=nli_scorer,
                 )
+            if policy:
+                outcome = agent.finalize(outcome)
+                outcome["wall_s"] = time.perf_counter() - t0
             row = {
                 "schema_version": RESULT_SCHEMA_VERSION,
                 "config": config_name,
@@ -892,6 +951,11 @@ def run_generation(
                 else ""
             ),
         }
+        if policy:
+            from siram.eval.a5 import tool_metrics
+
+            manifest["agent"] = policy.describe()
+            manifest["a5"] = tool_metrics(rows, b6_budget)
         write_json(manifest, manifest_path)
         n_json_unenforced = manifest["stats"]["n_json_unenforced"]
         if n_json_unenforced:
@@ -918,6 +982,7 @@ def run_generation(
             split_manifest_path=cfg.benchmark_dir / "split_manifest.json",
             result_manifest_path=manifest_path,
             extra={
+                **({"agent": policy.describe()} if policy else {}),
                 "adaptive": run_cfg.adaptive.as_dict() if uses_adaptive(config_name) else None,
                 "fewshot_seed": fewshot_seed,
                 "retrieval_preset": retrieval_preset,

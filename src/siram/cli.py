@@ -654,6 +654,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"[ERROR] {exc}")
         return 1
+    if config_name == "b6" and (args.split != "dev" or args.probe_retrieval):
+        print("[ERROR] B6 hanya mendukung generasi pada --split dev.")
+        return 1
     requested_filters: Optional[bool] = None
     if args.no_query_filters:
         requested_filters = False
@@ -784,6 +787,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
             base_seed=args.seed,
             show_progress=not args.no_progress,
             retrieval_preset=preset,
+            b6_parent=args.b6_parent,
+            b6_tools=args.b6_tools,
+            b6_budget=args.b6_evidence_tokens,
             token_counter=token_counter,
             nli_scorer=nli_scorer,
         )
@@ -1223,8 +1229,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_eret.add_argument("--output", type=str, default=None)
     p_eret.set_defaults(func=cmd_eval_retrieval)
 
-    p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0-B5 pada split benchmark terkunci")
-    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, b3a, b3, b4, atau b5")
+    p_gen = sub.add_parser("generate", help="Jalankan harness generasi B0-B6 (B6 hanya dev)")
+    p_gen.add_argument("--config", type=str, default="b0", help="b0, b1, b2, b3a, b3, b4, b5 atau b6")
+    p_gen.add_argument("--b6-parent", choices=["b4","b5"], help="Parent yang dipilih di dev")
+    p_gen.add_argument("--b6-tools", type=int, choices=[0,4,5,6], default=6, help="Kondisi A5")
+    p_gen.add_argument("--b6-evidence-tokens", type=int, default=4000)
     p_gen.add_argument("--split", type=str, default="test", choices=["train", "dev", "test", "all"])
     p_gen.add_argument("--runs", type=int, default=3)
     p_gen.add_argument("--limit", type=int, default=None)

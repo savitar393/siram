@@ -49,18 +49,21 @@ CONFIG_PROMPTS: Dict[str, str] = {
     # B5 = B4 + LoRA/QLoRA adapter pada generator. Prompt, retrieval, dan
     # context budget tidak berubah; hanya bobot generator yang diganti.
     "b5": "b2_rag@v3",
+    "b6": "b2_rag@v3",
 }
 
 # Konfigurasi yang memakai jalur adaptive retrieval + verifier B4. B5 sengaja
 # memakai jalur yang sama agar delta B4->B5 murni berasal dari adapter, bukan
 # dari perubahan retrieval/prompt.
 CONFIG_USES_ADAPTIVE: Dict[str, bool] = {
+    "b6": True,
     "b4": True,
     "b5": True,
 }
 
 # Konfigurasi yang belum memakai retrieval; sitasi tidak boleh dikarang.
 CONFIG_ALLOWS_CITATIONS: Dict[str, bool] = {
+    "b6": True,
     "b0": False,
     "b1": False,
     "b2": True,
@@ -72,6 +75,7 @@ CONFIG_ALLOWS_CITATIONS: Dict[str, bool] = {
 
 # Konfigurasi yang membutuhkan retrieval (Qdrant) saat generasi.
 CONFIG_REQUIRES_RETRIEVAL: Dict[str, bool] = {
+    "b6": True,
     "b0": False,
     "b1": False,
     "b2": True,
@@ -146,6 +150,7 @@ CONFIG_PRESETS: Dict[str, RetrievalPreset] = {
     "b3": _B3_RETRIEVAL,
     "b4": _B3_RETRIEVAL,
     "b5": _B3_RETRIEVAL,
+    "b6": _B3_RETRIEVAL,
 }
 
 
