@@ -1083,6 +1083,33 @@ Dijalankan melalui `notebooks/colab/05_Phase5_3_B4_A3_A6.ipynb` di Colab L4 BF16
    - Trade-off monoton bersih: `UnsupClaim` `0,0741 -> 0,0222 -> 0,0000` dengan `F1` `0,2820 -> 0,2617 -> 0,2375`; `tau = 0,5` tetap dikunci pada titik tekuk kurva.
 4. **Konfigurasi B4 Final (Gerbang G7 = Hijau):** `strategy=section_aware`, `planner=none`, `sufficiency=calibrated`, `sufficiency_threshold=0,95`, `max_retrieval_retries=1`, `verifier=nli` (`mDeBERTa-v3@b5113eb3`), `nli_threshold=0,5`, `check_attribution=False`, `prune_answer=True`, `max_verify_repairs=1`, `max_quote_chars=300`.
 
+#### W. Fase 6 selesai di dev — C0 dan A4 (20 Desember 2026)
+
+Notebook 06, keluaran historis di revisi Git `4472774` dan `results/manifests/phase6_b5_summary.json`. Screening C0–C7 pada seed 42 menghasilkan lima kandidat yang memenuhi syarat. C7 unggul mentah atas C0 sebesar 0,0386 F1, tetapi CI bootstrap berpasangan [−0,0994, 0,1619] memuat nol. Aturan kesederhanaan memilih C0, rank 8, alpha 16, q/k/v/o, dua epoch dan panjang maksimum 9.216. Hash konfigurasi Colab `3b7a60995e2f9f9a1296149355b388fb08dc7007ed12a5e2823c9ea5825cd37a`. Data aktual terdiri atas 14 contoh strict (enam dengan bukti oracle saat training) dan 206 contoh sintetis (26 easy serta 60 per slice lain). Target 240 sintetis tidak tercapai.
+
+| Dev, rerata tiga seed | F1 | Composite | OverAbst | FalseConf | Temporal | UnsupClaim | QuoteSupport |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| B4 no_attr | 0,3023 | 0,4767 | 0,1111 | 0 | 0,9167 | 0,0185 | 0,5557 |
+| B5 C0 | 0,1497 | 0,3623 | 0,4722 | 0 | 0,8333 | 0,1778 | 0,7090 |
+
+Selisih B5−B4 untuk F1 sebesar −0,1526 (12 query answerable, CI [−0,2939, −0,0040]) dan Composite −0,1144 (16 query, CI [−0,2278, −0,0031]). B4 no_attr menjadi acuan sementara. Kenaikan penolakan pada pertanyaan answerable sebesar 36,11 poin persentase konsisten dengan penurunan F1. Loss train akhir 0,119–0,121 dan dev terbaik 0,622–0,628 menunjukkan jarak generalisasi. Data sintetis tidak seimbang dan konteks oracle adalah hipotesis penyebab yang belum terisolasi. OOD dev hanya dua query. Ringkasan asal salah membaca sd dan waktu, sehingga nilai null, 0 detik dan delta −13,33 detik tidak dipakai. B4 berjalan di L4 dan B5 di A100.
+
+#### X. Protokol Fase 6.5 — validasi di dev, belum ada hasil GPU
+
+Jalankan hanya `notebooks/colab/06b_Phase6_5_Validation.ipynb` pada runtime baru L4/A100 dengan Drive yang menyimpan `SIRAM_EXP_V2/outputs/adapters/b5_v4/c0/seed_{42,43,44}`. Notebook mandiri memuat harness dari Git `4472774`, memverifikasi SHA-256 setiap bobot terhadap training_manifest, dan membaca kembali SD serta waktu arsip Phase 6 jika tersedia. Versi bersih notebook 05 dan 06 menyimpan pin CLI, tanpa output sel atau widget. Output asli keduanya dapat dilihat di revisi Git `4472774`.
+
+| Kondisi | Planner | Retry maks. | Adapter |
+|---|---|---:|---|
+| b4_fixed | none | 0 | — |
+| b4_current | none | 1 | — |
+| b4_planner | entity | 1 | — |
+| b5_current | none | 1 | C0 per seed |
+| b5_planner | entity | 1 | C0 per seed |
+
+Satu GPU dan server vLLM BF16 untuk semua kondisi. Atribusi mati, retrieval section_aware top-5, ambang kecukupan 0,95, verifier NLI 0,5. Total 240 item-run. A6 membandingkan current−fixed pada B4. Efek planner memakai planner−current per model. A4 memakai B5−B4 untuk masing-masing kebijakan. Bandingkan rerata tiga seed per query dengan 10.000 resample berpasangan. Biaya waktu adalah total_s + retrieval_s per item, tidak mengukur seluruh waktu dinding. Tinjau empat slice, biaya per Composite, validitas, pemotongan dan dukungan klaim.
+
+Per pasangan A4, pertahankan aturan Fase 6 setelah pemeriksaan teknis. Rekomendasikan B5 hanya jika FalseConf tidak naik dan gain F1 atau Composite minimal 0,04. Tinjau manual jika gerbang gagal atau planner tidak pernah memecah query. Tidak ada pembekuan induk otomatis lintas kebijakan. File utama berada di `SIRAM_EXP_V2/outputs/manifests/phase6_5_summary.json`. Arsip tiap sesi di `outputs/results/phase6_5/<run_id>/`. Jika runtime terputus, mulai batch baru agar GPU dan runtime tidak tercampur. Jangan memakai test untuk seleksi.
+
 ## 10. Tata Kelola yang Dituntut `NLP_IR.pdf` §1 tetapi Belum Ada (Ditambahkan di Putaran 2)
 
 `NLP_IR.pdf` §1 menyebut implementasi *prompt registry*, *versioning*, *observability*, *evaluation harness*, *hallucination audit*, *privasi dan fairness*, serta *pertanggungjawaban individu*. Berikut cara memenuhinya tanpa menambah banyak komputasi.
@@ -1125,7 +1152,7 @@ Jangan menjalankan satu run `test` resmi sampai seluruh butir ini hijau. Setiap 
 | G5 | Satu model, satu runtime untuk B0–B6 | Manifest berisi revisi model, versi vLLM, dtype yang sama pada semua config | Sebagian: B0 sampai B4 dev lulus (vLLM 0.35.0, BF16, revisi `70d244cc…`, digest identik `f1c07b00…`, lock vLLM lengkap; §9.11 Q & V); B5 dan B6 belum |
 | G6 | B1 dan B2 memakai preset resmi | B1: few-shot train-only; B2: dense + `fixed_large` + filter OFF + rerank OFF | Lulus tes lokal (§9.11 H) dan terverifikasi pada run dev Fase 4 dan 5.1 |
 | G7 | Parameter B4 dikalibrasi di `dev` dan dibekukan | `retry_rate` pada `easy` ≈ 0 dan pada multi-hop/temporal 30–50%; ambang NLI dan sufficiency tersimpan | **Hijau** (Fase 5.2b + 5.3 lulus 7/7 gerbang; parameter B4 final dibekukan: `section_aware`, `planner=none`, `sufficiency_threshold=0,95`, `max_retries=1`, `verifier=nli`, `nli_threshold=0,5`, `check_attribution=False`; dev `easy retry=0,00`, `multi_hop retry=0,50`, `UnsupClaim=0,0185`, `FalseConf=0,000`, `Composite=0,4767`; §9.11 T & V) |
-| G8 | Konfigurasi B5 dipilih di `dev` (§4.5) dan di-hash | Semua varian screening tercatat; hash konfigurasi dibekukan | Belum |
+| G8 | Konfigurasi B5 dipilih di `dev` (§4.5) dan di-hash | Semua varian screening tercatat; hash konfigurasi dibekukan | Hijau untuk seleksi C0 (§9.11 W). Verifikasi ulang berkas bobot di 06b. |
 | G9 | Benchmark v1.1 atau Limitations tertulis | `CHANGELOG_v1.1.md` + SHA-256 baru, atau paragraf keterbatasan (13 pooling gap, 10 gold ter-concat, 5 unanswerable `rel=1`) | Sebagian: benchmark v1.1 + `CHANGELOG_v1.1.md` + SHA-256 ada; paragraf Limitations di laporan belum ditulis |
 | G10 | Red-team fixture ≥20 dan prompt registry terisi | `redteam_suite_20.jsonl`, `prompts/registry.yaml` | Sebagian: `prompts/registry.yaml` terisi (§9.11 H); red-team fixture belum |
 
