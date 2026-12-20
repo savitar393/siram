@@ -20,11 +20,16 @@ export function StatusModal({ open, onOpenChange, health, healthError }: StatusM
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <div className="mb-4 flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-white p-2.5">
+        <div className="mb-4 flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-3">
           <img
-            src="/brand/siram_vector_logo.svg"
+            src="/brand/siram_logo.png"
             alt="Logo SIRAM"
-            className="h-[84px] w-[168px] rounded-lg object-contain"
+            className="h-11 w-auto object-contain [html[data-theme=dark]_&]:hidden"
+          />
+          <img
+            src="/brand/siram_logo_dark.png"
+            alt="Logo SIRAM"
+            className="hidden h-11 w-auto object-contain [html[data-theme=dark]_&]:block"
           />
         </div>
 

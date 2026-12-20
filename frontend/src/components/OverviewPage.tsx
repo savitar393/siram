@@ -21,6 +21,7 @@ import type { HealthResponse } from "@/types/api";
 interface OverviewPageProps {
   health: HealthResponse | null;
   onOpenWorkspace: () => void;
+  onOpenAdmin: () => void;
 }
 
 const FEATURES = [
@@ -76,14 +77,50 @@ const UNS_FACULTIES = [
   { code: "FIB", name: "Ilmu Budaya" },
 ];
 
-export function OverviewPage({ health, onOpenWorkspace }: OverviewPageProps) {
+export function OverviewPage({ health, onOpenWorkspace, onOpenAdmin }: OverviewPageProps) {
   const docCount = health?.corpus_docs
     ? health.corpus_docs.toLocaleString("id-ID")
     : "6.291";
 
   return (
-    <div className="flex flex-col bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
-      {/* 1. Enterprise Azure Hero Band (ScopeAi-inspired wave architecture) */}
+    <div className="flex min-h-dvh flex-col bg-[var(--surface-canvas)] text-[var(--ink-primary)]">
+      {/* Standalone Top Bar for Separate Overview Route (#/ikhtisar) */}
+      <header className="sticky top-0 z-20 border-b border-white/15 bg-[#153075]/95 px-6 py-3 text-white backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1220px] items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={onOpenWorkspace}
+            className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-bold tracking-tight text-white"
+          >
+            <img
+              src="/brand/siram_app_icon.png"
+              alt=""
+              aria-hidden="true"
+              className="h-7 w-7 rounded-lg object-contain"
+            />
+            <span className="font-editorial text-base font-bold">SIRAM</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="cursor-pointer rounded-full border border-white/25 px-3.5 py-1.5 text-xs font-medium text-sky-100 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              Konsol Admin
+            </button>
+            <button
+              type="button"
+              onClick={onOpenWorkspace}
+              className="cursor-pointer rounded-full bg-white px-4 py-1.5 text-xs font-bold text-[#153075] shadow-xs transition-colors hover:bg-sky-50"
+            >
+              Buka Chatbot
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* 1. Enterprise Azure Hero Band */}
       <section className="hero-azure-band relative overflow-hidden text-white">
         <div className="mx-auto grid max-w-[1220px] grid-cols-1 items-center gap-10 px-6 pb-24 pt-12 lg:grid-cols-12 lg:pb-28 lg:pt-16">
           <div className="space-y-6 lg:col-span-6">
@@ -151,12 +188,12 @@ export function OverviewPage({ health, onOpenWorkspace }: OverviewPageProps) {
               {/* Vertical connector */}
               <div className="h-6 w-0.5 bg-white/45" aria-hidden="true" />
 
-              {/* Center Official SIRAM Vector Logo Hub Medallion */}
-              <div className="relative rounded-3xl border border-white/80 bg-white p-3.5 shadow-2xl shadow-blue-950/25">
+              {/* Center Official SIRAM PNG Lockup Medallion */}
+              <div className="relative rounded-3xl border border-white/80 bg-white px-6 py-5 shadow-2xl shadow-blue-950/25">
                 <img
-                  src="/brand/siram_vector_logo.svg"
+                  src="/brand/siram_logo.png"
                   alt="Logo resmi SIRAM — Sistem Informasi Rencana Akademik Mahasiswa"
-                  className="block h-[112px] w-[224px] rounded-2xl object-contain sm:h-[126px] sm:w-[252px]"
+                  className="block h-[58px] w-auto object-contain sm:h-[68px]"
                 />
               </div>
 
@@ -385,10 +422,10 @@ export function OverviewPage({ health, onOpenWorkspace }: OverviewPageProps) {
           <div className="mx-auto flex max-w-[1140px] flex-wrap items-center justify-between gap-4 text-xs text-sky-100/90">
             <div className="flex items-center gap-2.5">
               <img
-                src="/brand/siram_app_icon.svg"
+                src="/brand/siram_app_icon.png"
                 alt=""
                 aria-hidden="true"
-                className="h-7 w-7 rounded-lg bg-white p-0.5 shadow-xs"
+                className="h-7 w-7 rounded-lg object-contain"
               />
               <span className="font-editorial font-bold tracking-wide text-white">SIRAM</span>
               <span className="text-sky-200/80">· Kelompok 4 NLP/IR · UNS</span>

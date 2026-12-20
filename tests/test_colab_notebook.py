@@ -745,3 +745,43 @@ class Phase6NotebookTest(unittest.TestCase):
         self.assertTrue(args.no_attribution_check)
         parser.parse_args(shlex.split("judge-claims --results-dir /r --configs b5 --device cuda"))
         parser.parse_args(shlex.split("eval-answer --results-dir /r --benchmark-dir /b --configs b5 --output-dir /r/report"))
+
+    def test_bootstrap_calls_match_real_function_signatures(self) -> None:
+        import inspect
+
+        scripts_dir = str(ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import colab_bootstrap
+        from siram.eval.answer_metrics import evaluate_run_dir, load_gold_map
+        from siram.generation.b5.train import _encode_example, _length_summary
+        from siram.generation.client import make_client
+        from siram.generation.prompts import build_messages
+        from siram.generation.tokens import load_token_counter
+
+        targets = {
+            "resolve_workspace_paths": colab_bootstrap.resolve_workspace_paths,
+            "download_hf_artifacts": colab_bootstrap.download_hf_artifacts,
+            "ensure_qdrant_running": colab_bootstrap.ensure_qdrant_running,
+            "rebuild_and_verify_chunks": colab_bootstrap.rebuild_and_verify_chunks,
+            "git_provenance": colab_bootstrap.git_provenance,
+            "run_streamed": colab_bootstrap.run_streamed,
+            "make_client": make_client,
+            "build_messages": build_messages,
+            "load_token_counter": load_token_counter,
+            "_encode_example": _encode_example,
+            "_length_summary": _length_summary,
+            "evaluate_run_dir": evaluate_run_dir,
+            "load_gold_map": load_gold_map,
+        }
+        tree = ast.parse(code_of(NOTEBOOK_06))
+        seen = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in targets:
+                fn = targets[node.func.id]
+                sig = inspect.signature(fn)
+                seen.add(node.func.id)
+                kwargs = {kw.arg: object() for kw in node.keywords if kw.arg is not None}
+                args = [object() for _ in node.args]
+                sig.bind(*args, **kwargs)
+        self.assertEqual(seen, set(targets))

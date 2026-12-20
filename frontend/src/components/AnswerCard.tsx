@@ -9,12 +9,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import type { UserRole } from "@/components/SidebarNav";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
 import { cn } from "@/lib/utils";
 import type { CitationItem, QueryResponse } from "@/types/api";
 
 interface AnswerCardProps {
+  role: UserRole;
   response: QueryResponse;
   isSelectedTrace: boolean;
   selectedCitationKey: string | null;
@@ -27,59 +29,67 @@ export function citationKey(traceId: string, index: number): string {
 }
 
 export function AnswerCard({
+  role,
   response,
   isSelectedTrace,
   selectedCitationKey,
   onSelectCitation,
   onInspectTrace,
 }: AnswerCardProps) {
+  const isAdmin = role === "admin";
   const isSupported = response.verdict === "supported" && response.answer.trim().length > 0;
   const supportedClaims = response.verifier_scores.filter((s) => s.supported).length;
   const totalClaims = response.verifier_scores.length;
 
   return (
     <article className="space-y-6">
-      {/* User Prompt Bubble (right-aligned, classic ChatGPT) */}
+      {/* User Prompt Bubble (right-aligned, icy glacier tint) */}
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-3xl bg-[var(--surface-user-bubble)] px-5 py-3 text-[15px] leading-relaxed text-[var(--ink-primary)] sm:max-w-[78%]">
+        <div className="max-w-[85%] rounded-3xl border border-[var(--citation-border)]/65 bg-[var(--surface-user-bubble)] px-5 py-3 text-[15px] leading-relaxed text-[var(--ink-primary)] sm:max-w-[78%]">
           {response.query}
         </div>
       </div>
 
-      {/* Assistant Turn (clean editorial flow directly on canvas) */}
+      {/* Assistant Turn */}
       <div className="flex items-start gap-3.5">
         <img
-          src="/brand/siram_app_icon.svg"
+          src="/brand/siram_app_icon.png"
           alt=""
           aria-hidden="true"
-          className="mt-0.5 h-7 w-7 shrink-0 rounded-lg border border-[var(--border-subtle)] bg-white shadow-2xs"
+          className="mt-0.5 h-7 w-7 shrink-0 rounded-lg object-contain"
         />
 
-        <div className="min-w-0 flex-1 space-y-3.5">
-          {/* Quiet inline status bar */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant={isSupported ? "supported" : "neutral"}>
-              {isSupported ? (
-                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <HelpCircle className="h-3 w-3" aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-3">
+          {/* Status bar: full badges for Admin, ultra-quiet date pill only for User */}
+          {(isAdmin || response.valid_time) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isAdmin && (
+                <Badge variant={isSupported ? "supported" : "neutral"}>
+                  {isSupported ? (
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <HelpCircle className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>{isSupported ? "Terverifikasi" : "Abstain"}</span>
+                </Badge>
               )}
-              <span>{isSupported ? "Terverifikasi" : "Abstain"}</span>
-            </Badge>
 
-            {response.valid_time && (
-              <Badge variant="citation">
-                <CalendarClock className="h-3 w-3" aria-hidden="true" />
-                <span>{response.valid_time}</span>
-              </Badge>
-            )}
+              {response.valid_time && (
+                <Badge variant="citation">
+                  <CalendarClock className="h-3 w-3" aria-hidden="true" />
+                  <span>{response.valid_time}</span>
+                </Badge>
+              )}
 
-            <span className="font-code text-[11px] uppercase text-[var(--ink-muted)]">
-              {response.config} · top-{response.top_k}
-            </span>
-          </div>
+              {isAdmin && (
+                <span className="font-code text-[11px] uppercase text-[var(--ink-muted)]">
+                  {response.config} · top-{response.top_k}
+                </span>
+              )}
+            </div>
+          )}
 
-          {/* Fallback alert banner when triggered */}
+          {/* Fallback banner: technical details in Admin, polite message in User */}
           {response.fallback.triggered && (
             <div
               role="status"
@@ -87,13 +97,17 @@ export function AnswerCard({
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div>
-                <p className="font-semibold">Fallback aktif ({response.fallback.kind})</p>
+                <p className="font-semibold">
+                  {isAdmin
+                    ? `Fallback aktif (${response.fallback.kind})`
+                    : "Menampilkan referensi RPS terdekat"}
+                </p>
                 <p className="mt-0.5 leading-relaxed">{response.fallback.message}</p>
               </div>
             </div>
           )}
 
-          {/* Prose Answer or Structured Abstain */}
+          {/* Prose Answer or Polite Abstain Notice */}
           {isSupported ? (
             <p className="text-[15.5px] leading-[1.75] text-[var(--ink-primary)]">
               {response.answer}
@@ -101,22 +115,24 @@ export function AnswerCard({
           ) : (
             <div className="flex items-start gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-4">
               <ShieldAlert
-                className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[var(--ink-secondary)]"
+                className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[var(--brand-navy)]"
                 aria-hidden="true"
               />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-[var(--ink-secondary)]">
-                  Tidak dijawab (Abstain terstruktur)
+                  {isAdmin
+                    ? "Tidak dijawab (Abstain terstruktur)"
+                    : "Informasi tidak tersedia pada dokumen RPS"}
                 </p>
                 <p className="text-sm leading-relaxed text-[var(--ink-primary)]">
                   {response.abstain_reason ||
-                    "Informasi tidak ditemukan pada passage RPS UNS yang terverifikasi."}
+                    "Informasi yang diminta belum ditemukan pada dokumen RPS UNS yang tersedia."}
                 </p>
               </div>
             </div>
           )}
 
-          {/* Clickable Verbatim Citations Strip */}
+          {/* Clickable Verbatim Citation Pills */}
           {response.citations.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {response.citations.map((cit, idx) => {
@@ -132,14 +148,14 @@ export function AnswerCard({
                       "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors min-h-7",
                       selected
                         ? "border-[var(--brand-navy)] bg-[var(--citation-bg)] text-[var(--ink-primary)]"
-                        : "border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-secondary)] hover:border-[var(--citation-border)] hover:text-[var(--ink-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--ink-secondary)] hover:border-[var(--citation-border)] hover:bg-[var(--citation-bg)]/60 hover:text-[var(--ink-primary)]"
                     )}
                   >
                     <Quote className="h-3 w-3 text-[var(--brand-navy)]" aria-hidden="true" />
                     <span className="font-code font-semibold text-[var(--citation-gold)]">
                       {cit.marker}
                     </span>
-                    <span className="max-w-[180px] truncate font-medium text-[var(--ink-primary)]">
+                    <span className="max-w-[190px] truncate font-medium text-[var(--ink-primary)]">
                       {cit.nama_mk || cit.doc_id}
                     </span>
                     {cit.kode_fakultas && (
@@ -153,20 +169,26 @@ export function AnswerCard({
             </div>
           )}
 
-          {/* Quiet ChatGPT-style Action Row */}
+          {/* Quiet Action Row (User: Copy + Sumber RPS; Admin: + NLI + Trace + Latency) */}
           <div className="flex flex-wrap items-center gap-1 pt-0.5 text-xs text-[var(--ink-muted)]">
             {isSupported && <CopyButton text={response.answer} label="Salin" />}
 
-            <button
-              type="button"
-              onClick={() => onInspectTrace(response, "citations")}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] min-h-7"
-            >
-              <Quote className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sumber ({response.retrieved.length})</span>
-            </button>
+            {(isAdmin || response.retrieved.length > 0) && (
+              <button
+                type="button"
+                onClick={() => onInspectTrace(response, "citations")}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] min-h-7"
+              >
+                <Quote className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {isAdmin
+                    ? `Sumber (${response.retrieved.length})`
+                    : `Sumber RPS (${response.retrieved.length})`}
+                </span>
+              </button>
+            )}
 
-            {totalClaims > 0 && (
+            {isAdmin && totalClaims > 0 && (
               <button
                 type="button"
                 onClick={() => onInspectTrace(response, "verification")}
@@ -179,18 +201,22 @@ export function AnswerCard({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => onInspectTrace(response, "trace")}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] min-h-7"
-            >
-              <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Trace</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onInspectTrace(response, "trace")}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] min-h-7"
+              >
+                <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Trace</span>
+              </button>
+            )}
 
-            <span className="ml-auto font-code text-[11px] text-[var(--ink-muted)]">
-              {(response.latency_ms.total_ms / 1000).toFixed(2)} dtk
-            </span>
+            {isAdmin && (
+              <span className="ml-auto font-code text-[11px] text-[var(--ink-muted)]">
+                {(response.latency_ms.total_ms / 1000).toFixed(2)} dtk
+              </span>
+            )}
           </div>
         </div>
       </div>

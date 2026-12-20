@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import type { UserRole } from "@/components/SidebarNav";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,6 +23,7 @@ import type { CitationItem, QueryResponse, TraceSummaryItem } from "@/types/api"
 export type InspectorTab = "citations" | "verification" | "trace";
 
 interface InspectorPanelProps {
+  role: UserRole;
   activeTrace: QueryResponse | null;
   activeTab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
@@ -51,18 +53,20 @@ function MetadataRow({ label, value, mono = false }: { label: string; value: str
   );
 }
 
-function CitationDetail({ citation }: { citation: CitationItem }) {
+function CitationDetail({ citation, isAdmin }: { citation: CitationItem; isAdmin: boolean }) {
   return (
-    <div className="rounded-lg border border-[var(--citation-border)]/70 bg-[var(--surface-card)] p-3.5 space-y-3">
+    <div className="rounded-xl border border-[var(--citation-border)]/75 bg-[var(--surface-card)] p-3.5 space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <Badge variant="citation" className="font-code">
               [{citation.marker}]
             </Badge>
-            <Badge variant={citation.quote_verified ? "supported" : "warning"}>
-              {citation.quote_verified ? "Verbatim cocok" : "Perlu cek verbatim"}
-            </Badge>
+            {isAdmin && (
+              <Badge variant={citation.quote_verified ? "supported" : "warning"}>
+                {citation.quote_verified ? "Verbatim cocok" : "Perlu cek verbatim"}
+              </Badge>
+            )}
           </div>
           <h3 className="mt-1.5 text-sm font-semibold text-[var(--ink-primary)]">
             {citation.nama_mk || citation.doc_id}
@@ -71,7 +75,7 @@ function CitationDetail({ citation }: { citation: CitationItem }) {
         <CopyButton text={citation.quote} label="Salin kutipan" compact />
       </div>
 
-      <blockquote className="rounded-md border-l-2 border-[var(--citation-border)] bg-[var(--surface-inset)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-primary)]">
+      <blockquote className="rounded-lg border-l-2 border-[var(--brand-navy)]/60 bg-[var(--surface-inset)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-primary)]">
         "{citation.quote}"
       </blockquote>
 
@@ -79,13 +83,15 @@ function CitationDetail({ citation }: { citation: CitationItem }) {
         <MetadataRow label="Fakultas" value={citation.kode_fakultas} />
         <MetadataRow label="Prodi & Jenjang" value={`${citation.jenjang} ${citation.prodi}`.trim()} />
         <MetadataRow label="Kode MK" value={citation.kode_mk} mono />
-        <MetadataRow label="Seksi Chunk" value={citation.section} mono />
+        {isAdmin && <MetadataRow label="Seksi Chunk" value={citation.section} mono />}
         <MetadataRow label="Versi RPS" value={citation.version} mono />
         <MetadataRow label="Tanggal Efektif" value={citation.effective_date} mono />
-        <div className="col-span-2">
-          <MetadataRow label="doc_id" value={citation.doc_id} mono />
-        </div>
-        {citation.source_url && (
+        {isAdmin && (
+          <div className="col-span-2">
+            <MetadataRow label="doc_id" value={citation.doc_id} mono />
+          </div>
+        )}
+        {isAdmin && citation.source_url && (
           <div className="col-span-2">
             <MetadataRow label="Sumber Korpus" value={citation.source_url} mono />
           </div>
@@ -96,6 +102,7 @@ function CitationDetail({ citation }: { citation: CitationItem }) {
 }
 
 export function InspectorPanel({
+  role,
   activeTrace,
   activeTab,
   onTabChange,
@@ -106,21 +113,24 @@ export function InspectorPanel({
   inSheet = false,
   onClose,
 }: InspectorPanelProps) {
+  const isAdmin = role === "admin";
+
   if (!activeTrace) {
     return (
       <div className="flex h-full flex-col justify-between p-4">
         <div className="space-y-4">
           <div>
             <h2 className="font-editorial text-lg font-semibold text-[var(--ink-primary)]">
-              Inspektor Sumber &amp; Trace
+              {isAdmin ? "Inspektor Sumber & Trace" : "Sumber Dokumen RPS"}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-              Pilih atau kirim pertanyaan akademik untuk melihat kutipan verbatim RPS, skor
-              verifikasi NLI per klaim, guardrails aktif, serta trace JSON lengkap.
+              {isAdmin
+                ? "Pilih atau kirim pertanyaan akademik untuk melihat kutipan verbatim RPS, skor verifikasi NLI per klaim, guardrails aktif, serta trace JSON lengkap."
+                : "Klik nomor sitasi pada jawaban untuk melihat kutipan resmi, kode mata kuliah, versi, dan tanggal efektif RPS."}
             </p>
           </div>
 
-          {recentTraces.length > 0 && (
+          {isAdmin && recentTraces.length > 0 && (
             <div className="space-y-2">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
                 <History className="h-3.5 w-3.5" aria-hidden="true" />
@@ -151,12 +161,14 @@ export function InspectorPanel({
           )}
         </div>
 
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 text-xs text-[var(--ink-secondary)]">
-          <p className="font-semibold text-[var(--ink-primary)]">Parameter B4 Beku (Fase 5.2b)</p>
-          <p className="mt-1 font-code text-[11px]">
-            section_aware · planner=none · tau_suf=0.95 · tau_nli=0.50 · attr_check=ON
-          </p>
-        </div>
+        {isAdmin && (
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 text-xs text-[var(--ink-secondary)]">
+            <p className="font-semibold text-[var(--ink-primary)]">Parameter B4 Beku (Fase 5.3)</p>
+            <p className="mt-1 font-code text-[11px]">
+              section_aware · planner=none · tau_suf=0.95 · tau_nli=0.50 · attr_check=OFF
+            </p>
+          </div>
+        )}
       </div>
     );
   }
@@ -167,6 +179,100 @@ export function InspectorPanel({
       : -1;
   const activeCitation = safeCitationIdx >= 0 ? activeTrace.citations[safeCitationIdx] : null;
   const rawTraceJson = JSON.stringify(activeTrace, null, 2);
+
+  // Clean non-admin User drawer: strictly academic RPS sources, zero internal telemetry
+  if (!isAdmin) {
+    return (
+      <div className="flex h-full flex-col">
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3",
+            inSheet && "pr-12"
+          )}
+        >
+          <div className="min-w-0">
+            <h2 className="font-editorial text-base font-bold text-[var(--ink-primary)]">
+              Sumber Dokumen RPS
+            </h2>
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              Referensi resmi dari korpus RPS UNS
+            </p>
+          </div>
+          {onClose && !inSheet && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup panel Sumber Dokumen RPS"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div className="scroll-pane flex-1 space-y-4 px-4 py-4">
+          {activeCitation ? (
+            <div className="space-y-2.5">
+              {activeTrace.citations.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeTrace.citations.map((cit, idx) => (
+                    <button
+                      key={`${cit.doc_id}-${idx}`}
+                      type="button"
+                      aria-pressed={idx === safeCitationIdx}
+                      onClick={() => onSelectCitationIndex(idx)}
+                      className={cn(
+                        "cursor-pointer rounded-md border px-2 py-1 font-code text-xs min-h-7 transition-colors",
+                        idx === safeCitationIdx
+                          ? "border-[var(--citation-border)] bg-[var(--citation-bg)] font-semibold text-[var(--citation-gold)]"
+                          : "border-[var(--border-subtle)] bg-[var(--surface-inset)] text-[var(--ink-secondary)] hover:border-[var(--citation-border)]"
+                      )}
+                    >
+                      [{cit.marker}] #{idx + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <CitationDetail citation={activeCitation} isAdmin={false} />
+            </div>
+          ) : (
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5 text-xs text-[var(--ink-secondary)]">
+              Tidak ada kutipan langsung yang terlampir untuk jawaban ini.
+            </div>
+          )}
+
+          {activeTrace.retrieved.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Dokumen RPS Terkait ({activeTrace.retrieved.length})</span>
+              </h3>
+              <ul className="space-y-2">
+                {activeTrace.retrieved.map((ev) => (
+                  <li
+                    key={ev.chunk_id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 text-xs space-y-1.5"
+                  >
+                    <p className="font-semibold text-[var(--ink-primary)]">
+                      <span className="font-code text-[var(--citation-gold)]">[{ev.marker}]</span>{" "}
+                      {ev.nama_mk || ev.doc_id}
+                    </p>
+                    <p className="text-[11px] text-[var(--ink-secondary)]">
+                      {ev.kode_fakultas} · {ev.jenjang} {ev.prodi}
+                      {ev.version ? ` · ${ev.version}` : ""}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                      {ev.excerpt}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -236,7 +342,7 @@ export function InspectorPanel({
                       ))}
                     </div>
                   )}
-                  <CitationDetail citation={activeCitation} />
+                  <CitationDetail citation={activeCitation} isAdmin={true} />
                 </div>
               ) : (
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5 text-xs text-[var(--ink-secondary)]">
