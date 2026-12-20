@@ -106,8 +106,22 @@ export function StatusModal({ open, onOpenChange, health, healthError }: StatusM
                       <span className="font-semibold text-[var(--ink-primary)]">{cfg.label}</span>
                       <p className="text-[var(--ink-secondary)]">{cfg.note}</p>
                     </div>
-                    <Badge variant={cfg.status === "calibrated" ? "supported" : "neutral"}>
-                      {cfg.status === "calibrated" ? "Terkalibrasi" : "Slot Preview"}
+                    <Badge
+                      variant={
+                        cfg.status === "recommended" || cfg.status === "calibrated"
+                          ? "supported"
+                          : cfg.status === "experimental"
+                            ? "warning"
+                            : "neutral"
+                      }
+                    >
+                      {cfg.status === "recommended"
+                        ? "Utama"
+                        : cfg.status === "calibrated"
+                          ? "Terkalibrasi"
+                          : cfg.status === "experimental"
+                            ? "Eksperimental"
+                            : "Slot Preview"}
                     </Badge>
                   </li>
                 ))}

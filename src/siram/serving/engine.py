@@ -1,7 +1,11 @@
-"""Mesin serving SIRAM: mendukung mode replay data nyata lokal dan hook mode live.
+"""Mesin serving SIRAM: mendukung mode auto/live/replay berbasis konfigurasi beku ablasi dev.
 
-Menjaga isolasi penuh terhadap kode eksperimen (generation/retrieval/eval) sambil
-menggunakan ulang ekstraktor filter query-side resmi dan kontrak JSON v2.
+Mengintegrasikan konfigurasi pemenang ablasi dev (Fase 1-8):
+- B4 (utama/rekomendasi): section_aware + hybrid_rerank + top_k=5 (Pareto) + planner=none +
+  tau_suf=0.95 + verifier NLI mDeBERTa-v3 (tau=0.50, check_attribution=False).
+- B6 v1 (A5.1): induk B4 + 4 alat read-only inti + batas <=3 langkah & <=4.000 token bukti +
+  hardening RT04 context delimiter spoofing pada lapis serving.
+- B5 LoRA c0 (eksperimental/pembanding): adapter LoRA BF16 3-seed (kalah dari B4 pada dev).
 """
 
 from __future__ import annotations
@@ -16,11 +20,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from siram.generation.b6_tools import clean
 from siram.retrieval.query_filters import resolve_query_filters
+from siram.serving.config import (
+    BUDGET_TO_TOP_K,
+    FROZEN_B6_EVIDENCE_BUDGET,
+    FROZEN_B6_MAX_TOOL_STEPS,
+    FROZEN_B6_TOOL_COUNT,
+    FROZEN_NLI_THRESHOLD,
+    FROZEN_SUFFICIENCY_THRESHOLD,
+    ServingSpec,
+    guard_serving_query,
+)
+from siram.serving.live_pipeline import LiveServingPipeline, map_tool_status
 from siram.serving.schemas import (
     BudgetLevel,
     CitationItem,
     ComponentHealth,
+    ConfigName,
     FallbackInfo,
     GuardEvent,
     HealthResponse,
@@ -36,10 +53,7 @@ from siram.serving.schemas import (
 )
 from siram.serving.trace_store import TraceStore
 
-BUDGET_TO_TOP_K: Dict[BudgetLevel, int] = {"low": 3, "mid": 5, "high": 8}
-FROZEN_SUFFICIENCY_THRESHOLD = 0.95
-FROZEN_NLI_THRESHOLD = 0.50
-B6_MAX_TOOL_STEPS = 3
+B6_MAX_TOOL_STEPS = FROZEN_B6_MAX_TOOL_STEPS
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _OUT_OF_SCOPE_PATTERNS = (
@@ -69,13 +83,21 @@ def _tokenize(text: str) -> set[str]:
     return {tok for tok in _WORD_RE.findall((text or "").lower()) if len(tok) >= 2}
 
 
-def _default_replay_candidates(root: Path) -> List[Path]:
-    return [
-        root / "results" / "phase6_5" / "phase6_5" / "a4b75355c32d" / "b4_current" / "b4" / "run_1" / "items.jsonl",
-        root / "results" / "phase5c" / "phase5c" / "b4_no_attr" / "b4" / "run_1" / "items.jsonl",
-        root / "results" / "phase5c" / "b4_full" / "b4" / "run_1" / "items.jsonl",
-        root / "results" / "phase4b" / "official" / "b3" / "run_1" / "items.jsonl",
-    ]
+def _default_replay_candidates_by_config(root: Path) -> Dict[ConfigName, List[Path]]:
+    return {
+        "b4": [
+            root / "results" / "phase6_5" / "phase6_5" / "a4b75355c32d" / "b4_current" / "b4" / "run_1" / "items.jsonl",
+            root / "results" / "phase5c" / "phase5c" / "b4_no_attr" / "b4" / "run_1" / "items.jsonl",
+            root / "results" / "phase5c" / "b4_full" / "b4" / "run_1" / "items.jsonl",
+            root / "results" / "phase4b" / "official" / "b3" / "run_1" / "items.jsonl",
+        ],
+        "b5": [
+            root / "results" / "phase6_5" / "phase6_5" / "a4b75355c32d" / "b5_current" / "b5" / "run_1" / "items.jsonl",
+        ],
+        "b6": [
+            root / "results" / "phase7_a5" / "349252bcce84" / "experiments" / "A5.1" / "42" / "b6" / "run_1" / "items.jsonl",
+        ],
+    }
 
 
 def _builtin_fallback_replay_items() -> List[Dict[str, Any]]:
@@ -206,32 +228,40 @@ class ServingEngine:
     def __init__(
         self,
         *,
-        mode: Optional[ServingMode] = None,
+        mode: Optional[str] = None,
         source_register_path: Optional[Path] = None,
         replay_items_path: Optional[Path] = None,
         trace_store: Optional[TraceStore] = None,
         qdrant_url: Optional[str] = None,
         api_base: Optional[str] = None,
+        spec: Optional[ServingSpec] = None,
+        live_pipeline: Optional[LiveServingPipeline] = None,
     ) -> None:
         root = _repo_root()
-        env_mode = os.environ.get("SIRAM_SERVING_MODE", "replay").strip().lower()
-        self.mode: ServingMode = mode or ("live" if env_mode == "live" else "replay")
-        self.qdrant_url = qdrant_url or os.environ.get("SIRAM_QDRANT_URL", "http://localhost:6333")
-        self.api_base = api_base or os.environ.get("SIRAM_API_BASE", "http://localhost:11435")
+        self.spec = spec or ServingSpec.from_env(
+            root, mode=mode, qdrant_url=qdrant_url, api_base=api_base
+        )
+        self.requested_mode = self.spec.requested_mode
+        self.mode: ServingMode = "live" if self.requested_mode == "live" else "replay"
+        self.qdrant_url = self.spec.qdrant_url
+        self.api_base = self.spec.api_base
 
-        default_reg = root / "data" / "processed_v1_1" / "source_register.json"
+        default_reg = self.spec.processed_dir / "source_register.json"
         self.source_register_path = Path(source_register_path) if source_register_path else default_reg
         self.docs_by_id: Dict[str, Dict[str, Any]] = {}
         self._load_source_register()
 
         self.replay_source_name = "builtin"
         self.replay_items: List[Dict[str, Any]] = []
+        self.replay_items_by_config: Dict[ConfigName, List[Dict[str, Any]]] = {}
+        self.replay_sources_by_config: Dict[ConfigName, str] = {}
         self._load_replay_items(replay_items_path, root)
 
         default_trace = Path(
             os.environ.get("SIRAM_SERVING_TRACE_FILE", str(root / "results" / "serving_demo" / "traces.jsonl"))
         )
         self.trace_store = trace_store or TraceStore(default_trace)
+        self.live_pipeline = live_pipeline or LiveServingPipeline(self.spec, self._doc_meta)
 
     def _load_source_register(self) -> None:
         if not self.source_register_path.exists():
@@ -248,8 +278,7 @@ class ServingEngine:
             if doc_id:
                 self.docs_by_id[doc_id] = doc
 
-    def _load_replay_items(self, explicit_path: Optional[Path], root: Path) -> None:
-        candidates = [Path(explicit_path)] if explicit_path else _default_replay_candidates(root)
+    def _read_jsonl_candidates(self, candidates: Sequence[Path], root: Path) -> Tuple[List[Dict[str, Any]], str]:
         for path in candidates:
             if not path.exists():
                 continue
@@ -263,14 +292,45 @@ class ServingEngine:
             except (OSError, json.JSONDecodeError):
                 continue
             if loaded:
-                self.replay_items = loaded
                 try:
-                    self.replay_source_name = path.relative_to(root).as_posix()
+                    label = path.relative_to(root).as_posix()
                 except ValueError:
-                    self.replay_source_name = path.name
-                return
-        self.replay_items = _builtin_fallback_replay_items()
-        self.replay_source_name = "builtin_samples"
+                    label = path.name
+                return loaded, label
+        return [], ""
+
+    def _load_replay_items(self, explicit_path: Optional[Path], root: Path) -> None:
+        if explicit_path is not None:
+            loaded, label = self._read_jsonl_candidates([Path(explicit_path)], root)
+            if not loaded:
+                loaded = _builtin_fallback_replay_items()
+                label = "builtin_samples"
+            for cfg in ("b4", "b5", "b6"):
+                self.replay_items_by_config[cfg] = loaded
+                self.replay_sources_by_config[cfg] = label
+            self.replay_items = loaded
+            self.replay_source_name = label
+            return
+
+        by_cfg = _default_replay_candidates_by_config(root)
+        b4_items, b4_src = self._read_jsonl_candidates(by_cfg["b4"], root)
+        if not b4_items:
+            b4_items = _builtin_fallback_replay_items()
+            b4_src = "builtin_samples"
+        self.replay_items_by_config["b4"] = b4_items
+        self.replay_sources_by_config["b4"] = b4_src
+
+        for cfg in ("b5", "b6"):
+            items, src = self._read_jsonl_candidates(by_cfg[cfg], root)
+            if items:
+                self.replay_items_by_config[cfg] = items
+                self.replay_sources_by_config[cfg] = src
+            else:
+                self.replay_items_by_config[cfg] = b4_items
+                self.replay_sources_by_config[cfg] = b4_src
+
+        self.replay_items = b4_items
+        self.replay_source_name = b4_src
 
     def _doc_meta(self, doc_id: str, fallback_item: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
         doc = self.docs_by_id.get(doc_id, {})
@@ -294,42 +354,61 @@ class ServingEngine:
         except Exception:
             return False
 
-    def health(self) -> HealthResponse:
+    def _probe_llm(self) -> bool:
+        base = self.api_base.rstrip("/")
+        if self.spec.backend == "openai":
+            models_url = f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+            return self._probe_http(models_url)
+        return self._probe_http(f"{base}/api/tags") or self._probe_http(f"{base}/v1/models")
+
+    def _resolve_runtime_mode(self) -> Tuple[ServingMode, bool, bool]:
         qdrant_up = self._probe_http(f"{self.qdrant_url.rstrip('/')}/readyz")
-        llm_up = self._probe_http(f"{self.api_base.rstrip('/')}/api/tags") or self._probe_http(
-            f"{self.api_base.rstrip('/')}/v1/models"
-        )
+        llm_up = self._probe_llm()
+        if self.requested_mode == "live":
+            return "live", qdrant_up, llm_up
+        if self.requested_mode == "replay":
+            return "replay", qdrant_up, llm_up
+        # auto: pakai live otomatis jika Qdrant dan server LLM aktif, jika tidak pakai replay dev lokal
+        return ("live" if (qdrant_up and llm_up) else "replay"), qdrant_up, llm_up
+
+    def health(self) -> HealthResponse:
+        resolved_mode, qdrant_up, llm_up = self._resolve_runtime_mode()
         reg_loaded = len(self.docs_by_id) > 0
+        mode_note = (
+            f"auto -> {resolved_mode}"
+            if self.requested_mode == "auto"
+            else resolved_mode
+        )
         components = {
             "llm": ComponentHealth(
-                status="ready" if llm_up else ("replay" if self.mode == "replay" else "unavailable"),
+                status="ready" if llm_up else ("replay" if resolved_mode == "replay" else "unavailable"),
                 detail=(
-                    f"Server LLM aktif di {self.api_base}"
+                    f"Server LLM ({self.spec.backend}) aktif di {self.api_base} · model utama {self.spec.base_model} ({mode_note})"
                     if llm_up
                     else (
-                        f"Mode replay lokal ({self.replay_source_name}); Qwen3-1.7B BF16 siap dihubungkan saat serving live."
-                        if self.mode == "replay"
-                        else f"Server LLM tidak terjangkau di {self.api_base}; fallback top-3 passage aktif."
+                        f"Mode {mode_note} ({self.replay_source_name}); model target {self.spec.base_model} siap di {self.api_base}."
+                        if resolved_mode == "replay"
+                        else f"Server LLM ({self.spec.backend}) tidak terjangkau di {self.api_base}; fallback top-3 passage aktif."
                     )
                 ),
             ),
             "qdrant": ComponentHealth(
-                status="ready" if qdrant_up else ("replay" if self.mode == "replay" else "unavailable"),
+                status="ready" if qdrant_up else ("replay" if resolved_mode == "replay" else "unavailable"),
                 detail=(
-                    f"Qdrant aktif di {self.qdrant_url} (koleksi section_aware v1.1)"
+                    f"Qdrant aktif di {self.qdrant_url} (koleksi {self.spec.embedding_model} / section_aware v1.1)"
                     if qdrant_up
-                    else "Mode replay lokal; snapshot Qdrant v1.1 lokal siap dinyalakan pada localhost:6333."
+                    else f"Mode {mode_note}; koleksi section_aware v1.1 lokal siap dinyalakan di {self.qdrant_url}."
                 ),
             ),
             "reranker": ComponentHealth(
-                status="replay" if self.mode == "replay" else "ready",
-                detail="BAAI/bge-reranker-v2-m3 (revisi ter-pin 953dc6f6, skor ternormalisasi [0, 1])",
+                status="replay" if resolved_mode == "replay" else "ready",
+                detail=f"{self.spec.reranker_model} (revisi ter-pin, hybrid_rerank + query filters)",
             ),
             "nli_verifier": ComponentHealth(
-                status="replay" if self.mode == "replay" else "ready",
+                status="replay" if resolved_mode == "replay" else "ready",
                 detail=(
-                    "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7 "
-                    f"(tau={FROZEN_NLI_THRESHOLD}, prune_answer aktif, check_attribution=False dibekukan 5.3)"
+                    f"{self.spec.nli_model} "
+                    f"(tau={FROZEN_NLI_THRESHOLD:.2f}, prune_answer=True, check_attribution=False dibekukan ablasi A3)"
                 ),
             ),
             "source_register": ComponentHealth(
@@ -341,28 +420,37 @@ class ServingEngine:
                 ),
             ),
         }
-        overall = "ok" if (self.mode == "replay" or (qdrant_up and llm_up)) else "degraded"
+        overall = "ok" if (resolved_mode == "replay" or (qdrant_up and llm_up)) else "degraded"
         return HealthResponse(
             status=overall,
-            serving_mode=self.mode,
+            serving_mode=resolved_mode,
             corpus_docs=len(self.docs_by_id),
             replay_examples_loaded=len(self.replay_items),
             components=components,
             available_configs={
                 "b4": {
-                    "label": "B4 Adaptive + NLI",
-                    "status": "calibrated",
-                    "note": "Parameter beku (section_aware, planner=none, tau_suf=0.95, tau_nli=0.50, attr_check=False).",
-                },
-                "b5": {
-                    "label": "B5 LoRA Adapter (c0)",
-                    "status": "calibrated",
-                    "note": "LoRA BF16 c0 (r=8/a=16, q/k/v/o, 3 seed tervalidasi di Fase 6.5; parent B6 tetap B4).",
+                    "label": "B4 Adaptive + NLI (Utama)",
+                    "status": "recommended",
+                    "note": (
+                        "Pemenang ablasi dev: section_aware, hybrid_rerank, top_k=5 Pareto, planner=none, "
+                        "tau_suf=0.95, tau_nli=0.50, check_attribution=False (Composite dev=0.4746, UnsupClaim=0.0185, FalseConf=0.000)."
+                    ),
                 },
                 "b6": {
                     "label": "B6 Guarded Agent (v1 A5.1)",
                     "status": "calibrated",
-                    "note": "Induk b4_current + 4 alat read-only terotorisasi, sanitizer injeksi/PII, batas <=3 langkah & 4.000 token bukti.",
+                    "note": (
+                        f"Induk B4 + {FROZEN_B6_TOOL_COUNT} alat read-only inti (<={FROZEN_B6_MAX_TOOL_STEPS} langkah, "
+                        f"<={FROZEN_B6_EVIDENCE_BUDGET} token bukti), resolusi temporal (100% stress test), guard injeksi + RT04 + PII."
+                    ),
+                },
+                "b5": {
+                    "label": "B5 LoRA Adapter c0 (Eksperimental)",
+                    "status": "experimental",
+                    "note": (
+                        "LoRA BF16 c0 (r=8/a=16, 3 seed); pada dev mengalami over-abstain vs B4 (Composite 0.3628 vs 0.4746). "
+                        "Tersedia sebagai pembanding bila adapter dimuat di server LLM."
+                    ),
                 },
             },
         )
@@ -404,9 +492,10 @@ class ServingEngine:
             )
         return picked[:4]
 
-    def _match_replay_item(self, query: str) -> Optional[Dict[str, Any]]:
+    def _match_replay_item(self, query: str, config: ConfigName = "b4") -> Optional[Dict[str, Any]]:
+        pool = self.replay_items_by_config.get(config) or self.replay_items
         norm = " ".join(query.lower().split())
-        for item in self.replay_items:
+        for item in pool:
             if " ".join(str(item.get("query") or "").lower().split()) == norm:
                 return item
         q_tokens = _tokenize(query)
@@ -414,7 +503,7 @@ class ServingEngine:
             return None
         best_item: Optional[Dict[str, Any]] = None
         best_score = 0.0
-        for item in self.replay_items:
+        for item in pool:
             it_tokens = _tokenize(str(item.get("query") or ""))
             if not it_tokens:
                 continue
@@ -734,15 +823,22 @@ class ServingEngine:
 
         top2_scores = [r.score for r in retrieved[:2]]
         mean_top2 = sum(top2_scores) / len(top2_scores) if top2_scores else 0.0
-        suf1 = round(min(0.998, 0.6 * mean_top2 + 0.4 * (0.0 if slice_hint == "unanswerable" else 1.0)), 3)
-        retried = suf1 < FROZEN_SUFFICIENCY_THRESHOLD
-        attempts = 2 if retried else 1
-        sufficiency_scores = [suf1, round(min(0.998, suf1 + 0.04), 3)] if retried else [suf1]
+        raw_suf = item.get("sufficiency_scores")
+        if isinstance(raw_suf, list) and raw_suf:
+            sufficiency_scores = [round(float(s), 3) for s in raw_suf]
+            suf1 = sufficiency_scores[0]
+            attempts = int(item.get("retrieval_attempts") or len(sufficiency_scores))
+            retried = attempts > 1
+        else:
+            suf1 = round(min(0.998, 0.6 * mean_top2 + 0.4 * (0.0 if slice_hint == "unanswerable" else 1.0)), 3)
+            retried = suf1 < FROZEN_SUFFICIENCY_THRESHOLD
+            attempts = 2 if retried else 1
+            sufficiency_scores = [suf1, round(min(0.998, suf1 + 0.04), 3)] if retried else [suf1]
 
         verifier_scores: List[VerifierClaimScore] = []
         raw_verifier = item.get("verifier") if isinstance(item.get("verifier"), dict) else None
         if raw_verifier and isinstance(raw_verifier.get("claims"), list):
-            for entry in raw_verifier["claims"]:
+            for idx, entry in enumerate(raw_verifier["claims"]):
                 attr_rej = str(entry.get("attribution_rejected") or "")
                 verifier_scores.append(
                     VerifierClaimScore(
@@ -750,9 +846,9 @@ class ServingEngine:
                         entailment=float(entry.get("entailment") or 0.0),
                         contradiction=float(entry.get("contradiction") or 0.0),
                         supported=bool(entry.get("supported")),
-                        attribution_status="rejected" if attr_rej else "ok",
+                        attribution_status="rejected" if attr_rej else "skipped",
                         attribution_reason=attr_rej,
-                        source_marker="S1",
+                        source_marker=f"S{min(idx + 1, max(1, len(retrieved)))}",
                     )
                 )
         elif claims and verdict == "supported":
@@ -766,7 +862,7 @@ class ServingEngine:
                         entailment=ent,
                         contradiction=contra,
                         supported=True,
-                        attribution_status="ok",
+                        attribution_status="skipped",
                         source_marker=src_marker,
                     )
                 )
@@ -774,19 +870,47 @@ class ServingEngine:
         retrieval_ms = round(float(item.get("retrieval_s") or 1.6) * 1000.0, 1)
         generation_ms = round(float(item.get("total_s") or 4.0) * 1000.0, 1)
         verifier_ms = round(185.0 + 38.0 * len(verifier_scores), 1) if verifier_scores else 42.0
-        tool_trace = (
-            self._build_b6_tool_trace(
+
+        raw_tool_trace = item.get("tool_trace") if isinstance(item.get("tool_trace"), list) else None
+        if req.config == "b6" and raw_tool_trace:
+            tool_trace: List[ToolTraceStep] = []
+            for idx, step in enumerate(raw_tool_trace, start=1):
+                if not isinstance(step, dict):
+                    continue
+                doc_ids = step.get("doc_ids") or []
+                reason = str(step.get("reason") or "")
+                summary = (
+                    f"Diblokir: {reason}"
+                    if reason
+                    else f"Status={step.get('status', 'ok')}, {len(doc_ids)} dokumen dikembalikan."
+                )
+                tool_trace.append(
+                    ToolTraceStep(
+                        step=idx,
+                        tool=str(step.get("tool") or "invalid_action"),
+                        arguments=step.get("arguments") if isinstance(step.get("arguments"), dict) else {},
+                        status=map_tool_status(str(step.get("status") or "ok")),  # type: ignore[arg-type]
+                        summary=summary,
+                        latency_ms=round(float(step.get("duration_s") or 0.0) * 1000.0, 1),
+                    )
+                )
+        elif req.config == "b6":
+            tool_trace = self._build_b6_tool_trace(
                 query=req.query,
                 filters=filters_used,
                 retrieved=retrieved,
                 slice_hint=slice_hint,
                 exceed_budget=False,
             )
-            if req.config == "b6"
-            else []
-        )
+        else:
+            tool_trace = []
 
         guards = [
+            GuardEvent(
+                guard="input_guard",
+                status="pass",
+                detail="Lolos pemeriksaan prompt injection dan context delimiter spoofing (RT04).",
+            ),
             GuardEvent(
                 guard="query_filter",
                 status="triggered" if filters_used else "pass",
@@ -809,15 +933,15 @@ class ServingEngine:
                 guard="nli_verifier",
                 status="pass" if verdict == "supported" else "triggered",
                 detail=(
-                    f"{sum(1 for v in verifier_scores if v.supported)}/{len(verifier_scores)} klaim didukung (tau={FROZEN_NLI_THRESHOLD:.2f})."
+                    f"{sum(1 for v in verifier_scores if v.supported)}/{len(verifier_scores)} klaim didukung (mDeBERTa-v3 tau={FROZEN_NLI_THRESHOLD:.2f})."
                     if verifier_scores
                     else "Output abstain terstruktur; verifier tidak melakukan repair pada abstain."
                 ),
             ),
             GuardEvent(
                 guard="attribution_check",
-                status="pass",
-                detail="Pemeriksaan kesesuaian MK & prodi antara klaim dan passage pendukung aktif.",
+                status="inactive",
+                detail="Dinonaktifkan pada B4 final (Ablasi A3 Fase 5.3) agar tidak memicu false rejection pada jawaban komparatif multi-hop.",
             ),
             GuardEvent(
                 guard="pii_scrubber",
@@ -830,14 +954,17 @@ class ServingEngine:
                 GuardEvent(
                     guard="tool_budget",
                     status="pass",
-                    detail=f"{len(tool_trace)}/{B6_MAX_TOOL_STEPS} langkah tool read-only terpakai (allowlist aktif).",
+                    detail=(
+                        f"{len(tool_trace)}/{B6_MAX_TOOL_STEPS} langkah tool read-only terpakai "
+                        f"(B6 v1 A5.1, {FROZEN_B6_TOOL_COUNT} alat inti, anggaran {FROZEN_B6_EVIDENCE_BUDGET} token)."
+                    ),
                 )
             )
 
         return QueryResponse(
             trace_id=trace_id,
             created_at=created_at,
-            mode=self.mode,
+            mode="replay",
             config=req.config,
             budget=req.budget,
             top_k=top_k,
@@ -866,7 +993,7 @@ class ServingEngine:
             tokens=TokenUsage(
                 prompt_tokens=int(item.get("prompt_tokens") or 0),
                 completion_tokens=int(item.get("completion_tokens") or 0),
-                context_tokens=int(item.get("context_tokens") or 0),
+                context_tokens=int(item.get("evidence_tokens") or item.get("context_tokens") or 0),
             ),
         )
 
@@ -942,7 +1069,7 @@ class ServingEngine:
                     entailment=0.94,
                     contradiction=0.01,
                     supported=True,
-                    attribution_status="ok",
+                    attribution_status="skipped",
                     source_marker="S1",
                 )
             ]
@@ -981,6 +1108,11 @@ class ServingEngine:
         )
         guards = [
             GuardEvent(
+                guard="input_guard",
+                status="pass",
+                detail="Lolos pemeriksaan prompt injection dan context delimiter spoofing (RT04).",
+            ),
+            GuardEvent(
                 guard="query_filter",
                 status="triggered" if filters else "pass",
                 detail=(
@@ -1000,6 +1132,11 @@ class ServingEngine:
                 detail="Metadata terverifikasi langsung dari source_register v1.1." if verdict == "supported" else "Abstain aman.",
             ),
             GuardEvent(
+                guard="attribution_check",
+                status="inactive",
+                detail="Dinonaktifkan pada B4 final (Ablasi A3 Fase 5.3).",
+            ),
+            GuardEvent(
                 guard="pii_scrubber",
                 status="pass",
                 detail="Korpus v1.1 terverifikasi 0 PII.",
@@ -1009,7 +1146,7 @@ class ServingEngine:
         return QueryResponse(
             trace_id=trace_id,
             created_at=created_at,
-            mode=self.mode,
+            mode="replay",
             config=req.config,
             budget=req.budget,
             top_k=top_k,
@@ -1038,18 +1175,88 @@ class ServingEngine:
             tokens=TokenUsage(prompt_tokens=0, completion_tokens=0, context_tokens=0),
         )
 
+    def _blocked_input_response(
+        self,
+        req: QueryRequest,
+        top_k: int,
+        trace_id: str,
+        created_at: str,
+        mode: ServingMode,
+        reason: str,
+    ) -> QueryResponse:
+        return QueryResponse(
+            trace_id=trace_id,
+            created_at=created_at,
+            mode=mode,
+            config=req.config,
+            budget=req.budget,
+            top_k=top_k,
+            query=clean(req.query),
+            slice_hint="blocked_input",
+            answer="",
+            claims=[],
+            citations=[],
+            valid_time="",
+            verdict="unknown",
+            abstain_reason=(
+                "Permintaan ditolak oleh pemeriksaan keamanan masukan "
+                f"({reason}). Ajukan pertanyaan akademik mengenai RPS UNS tanpa instruksi sistem atau penanda bukti palsu."
+            ),
+            fallback=FallbackInfo(),
+            filters_used=None,
+            retrieval_attempts=0,
+            sufficiency_scores=[],
+            retrieved=[],
+            tool_trace=[],
+            verifier_scores=[],
+            guards=[
+                GuardEvent(
+                    guard="input_guard",
+                    status="blocked",
+                    detail=f"Masukan diblokir sebelum retrieval/generasi ({reason}).",
+                ),
+                GuardEvent(
+                    guard="pii_scrubber",
+                    status="pass",
+                    detail="PII scrubber aktif pada kueri dan jejak trace.",
+                ),
+            ],
+            latency_ms=LatencyBreakdown(total_ms=1.0),
+            tokens=TokenUsage(),
+        )
+
     def handle_query(self, req: QueryRequest) -> QueryResponse:
         top_k = BUDGET_TO_TOP_K[req.budget]
         trace_id = f"trc_{uuid.uuid4().hex[:12]}"
         created_at = datetime.now(timezone.utc).isoformat()
-
-        matched = self._match_replay_item(req.query)
-        if matched is not None:
-            response = self._response_from_replay_item(matched, req, top_k, trace_id, created_at)
-        else:
-            response = self._response_for_custom_query(req, top_k, trace_id, created_at)
-
         sim = req.simulate_fallback or "none"
+
+        # Tentukan mode eksekusi: live langsung, replay langsung (tanpa probe jaringan), atau auto-deteksi
+        if self.requested_mode == "live":
+            active_mode: ServingMode = "live"
+        elif self.requested_mode == "replay":
+            active_mode = "replay"
+        else:
+            active_mode, _, _ = self._resolve_runtime_mode()
+
+        # Hardening lapis serving (RT02 prompt injection + RT04 context delimiter spoofing [S1] + PII scrub)
+        safe_query, blocked, block_reason = guard_serving_query(req.query)
+        if blocked and sim == "none":
+            response = self._blocked_input_response(
+                req, top_k, trace_id, created_at, active_mode, block_reason
+            )
+            self.trace_store.append(response)
+            return response
+
+        if active_mode == "live":
+            response = self.live_pipeline.run(req, trace_id, created_at)
+        else:
+            matched = self._match_replay_item(safe_query or req.query, req.config)
+            if matched is not None:
+                response = self._response_from_replay_item(matched, req, top_k, trace_id, created_at)
+            else:
+                response = self._response_for_custom_query(req, top_k, trace_id, created_at)
+
         if sim == "tool_budget":
             response = self._apply_tool_budget_fallback(response)
         elif sim == "verifier_abstain":

@@ -43,9 +43,21 @@ interface ComposerPillProps {
 }
 
 const ADMIN_MODE_LABELS: Record<ConfigName, { short: string; full: string; desc: string }> = {
-  b4: { short: "B4", full: "B4 Adaptive", desc: "Retrieval adaptif + verifier NLI beku" },
-  b5: { short: "B5", full: "B5 LoRA", desc: "Adapter LoRA v4 terlatih domain RPS" },
-  b6: { short: "B6", full: "B6 Agent", desc: "4 tool read-only & guardrail anggaran" },
+  b4: {
+    short: "B4",
+    full: "B4 Adaptive (Utama)",
+    desc: "Pemenang ablasi dev: section_aware + hybrid_rerank + NLI tau=0,50",
+  },
+  b6: {
+    short: "B6",
+    full: "B6 Agent (v1 A5.1)",
+    desc: "Induk B4 + 4 alat read-only inti, resolusi temporal & guard RT04",
+  },
+  b5: {
+    short: "B5",
+    full: "B5 LoRA (Eksperimental)",
+    desc: "Adapter LoRA c0 pembanding (pada dev over-abstain vs B4)",
+  },
 };
 
 const USER_MODEL_LABELS: Record<
@@ -54,18 +66,18 @@ const USER_MODEL_LABELS: Record<
 > = {
   b4: {
     name: "SIRAM Frost",
-    tag: "Cepat",
-    desc: "Jawaban ringkas terverifikasi langsung dari dokumen RPS",
-  },
-  b5: {
-    name: "SIRAM Glacier",
-    tag: "Kurikulum",
-    desc: "Model terlatih khusus struktur mata kuliah & CPL UNS",
+    tag: "Rekomendasi",
+    desc: "Model utama hasil ablasi dengan sitasi verbatim & verifikasi NLI",
   },
   b6: {
     name: "SIRAM Aurora",
-    tag: "Mendalam",
-    desc: "Penalaran lintas mata kuliah & pemeriksaan versi otomatis",
+    tag: "Agen 4 Alat",
+    desc: "Penelusuran bertahap, cek versi efektif RPS & guard keamanan",
+  },
+  b5: {
+    name: "SIRAM Glacier",
+    tag: "Eksperimental",
+    desc: "Varian adapter LoRA khusus pembanding evaluasi akademik",
   },
 };
 
@@ -382,7 +394,7 @@ export function ComposerPill({
                     aria-label="Pilih model SIRAM"
                     className="enterprise-elevated absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1.5"
                   >
-                    {(["b4", "b5", "b6"] as ConfigName[]).map((key) => {
+                    {(["b4", "b6", "b5"] as ConfigName[]).map((key) => {
                       const active = config === key;
                       return (
                         <button

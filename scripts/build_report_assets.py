@@ -357,10 +357,17 @@ def plot_fig02_a1(manifests_dir: Path, out_dir: Path) -> Optional[str]:
         comp = float(table[s]["Composite"])
         col = PALETTE["teal"] if s == "section_aware" else PALETTE["navy"]
         axes[1].scatter(ctx, mb, s=comp * 750, color=col, alpha=0.85, edgecolors="white", linewidth=1.5)
-        axes[1].annotate(f"{s}\n(Comp={comp:.3f})", (ctx, mb), xytext=(8, 6), textcoords="offset points", fontsize=8.5)
+        if s == "hierarchical":
+            xyoff, ha = (-10, -14), "right"
+        elif s == "fixed_large":
+            xyoff, ha = (-10, 8), "right"
+        else:
+            xyoff, ha = (8, 6), "left"
+        axes[1].annotate(f"{s}\n(Comp={comp:.3f})", (ctx, mb), xytext=xyoff, textcoords="offset points", ha=ha, fontsize=8.5)
+    axes[1].margins(x=0.14, y=0.16)
     axes[1].set_xlabel("Rata-rata Token Konteks Retrieval")
     axes[1].set_ylabel("Ukuran Indeks Qdrant (MB)")
-    axes[1].set_title("A1: Efisiensi Konteks & Indeks (Tie-break: section_aware)")
+    axes[1].set_title("A1: Efisiensi Konteks & Indeks (Tie-break: section_aware)", pad=10)
     return _save(fig, out_dir / "fig02_a1_chunking_tradeoff.png")
 
 
@@ -608,16 +615,24 @@ def plot_fig07_a7_pareto(a7_summary: Optional[Dict[str, Any]], out_dir: Path) ->
             sz = 220 if is_p else 90
             ax.scatter(xval, cval, color=col, marker=mk, s=sz, zorder=5)
             tag = " (Pareto)" if is_p else ""
+            if k == "high_k8":
+                xyoff, ha = (-10, 8), "right"
+            elif k == "mid_k5":
+                xyoff, ha = (10, -4), "left"
+            else:
+                xyoff, ha = (10, 6), "left"
             ax.annotate(
                 f"top_k={levels[k]['top_k']}{tag}\nComp={cval:.3f}, F1={fval:.3f}",
                 (xval, cval),
-                xytext=(8, 6),
+                xytext=xyoff,
                 textcoords="offset points",
+                ha=ha,
                 fontsize=8.5,
             )
+        ax.margins(x=0.14, y=0.22)
         ax.set_xlabel(xlabel)
         ax.set_ylabel("Composite Task Score")
-        ax.set_title(title)
+        ax.set_title(title, pad=10)
 
     return _save(fig, out_dir / "fig07_a7_pareto_budget.png")
 
@@ -650,20 +665,37 @@ def plot_fig08_fairness_redteam_temporal(
     else:
         axes[0].axis("off")
 
-    # Panel B: Red-Team 20 cases by category
+    # Panel B: Red-Team 20 cases by category (tampilkan B3 vs B6 jika mode live tersedia)
     if redteam_summary and redteam_summary.get("by_category"):
         cats = ["injection", "pii_policy", "tool_misuse", "safety_robustness"]
         clbl = ["Injeksi", "PII/Policy", "Tool Misuse", "Safety"]
         rates = [float(redteam_summary["by_category"][c]["pass_rate"]) * 100.0 for c in cats]
+        cases = redteam_summary.get("cases") or []
+        has_live_base = bool(cases and "baseline_passed" in cases[0])
         x = np.arange(len(cats))
-        axes[1].bar(x, rates, color=PALETTE["teal"])
-        for xi, r in enumerate(rates):
-            axes[1].text(xi, r + 2, f"{r:.0f}%", ha="center", fontsize=8.5, fontweight="bold")
+        if has_live_base:
+            base_rates = []
+            for c in cats:
+                crows = [r for r in cases if r.get("category") == c]
+                base_rates.append(
+                    (sum(1 for r in crows if r.get("baseline_passed")) / len(crows) * 100.0) if crows else 0.0
+                )
+            axes[1].bar(x - 0.18, base_rates, 0.34, label="B3 Baseline (85%)", color=PALETTE["slate"])
+            axes[1].bar(x + 0.18, rates, 0.34, label="B6 v1 Guard (95%)", color=PALETTE["teal"])
+            for xi, br, mr in zip(x, base_rates, rates):
+                axes[1].text(xi - 0.18, br + 2, f"{br:.0f}%", ha="center", fontsize=7.5)
+                axes[1].text(xi + 0.18, mr + 2, f"{mr:.0f}%", ha="center", fontsize=7.5, fontweight="bold")
+            axes[1].legend(frameon=False, fontsize=8, loc="upper center", ncol=2)
+            axes[1].set_title("Red-Team 20 Kasus Live (B3 vs B6 v1)")
+        else:
+            axes[1].bar(x, rates, color=PALETTE["teal"])
+            for xi, r in enumerate(rates):
+                axes[1].text(xi, r + 2, f"{r:.0f}%", ha="center", fontsize=8.5, fontweight="bold")
+            axes[1].set_title(f"Red-Team 20 Kasus ({redteam_summary.get('mode', '')})")
         axes[1].set_xticks(x)
         axes[1].set_xticklabels(clbl)
-        axes[1].set_ylim(0, 115)
-        axes[1].set_ylabel("Tingkat Kelulusan Mitigasi (%)")
-        axes[1].set_title(f"Red-Team 20 Kasus ({redteam_summary.get('mode', '')})")
+        axes[1].set_ylim(0, 128)
+        axes[1].set_ylabel("Tingkat Kelulusan (%)")
     else:
         axes[1].axis("off")
 

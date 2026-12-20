@@ -45,15 +45,15 @@ const FEATURES = [
   },
   {
     icon: Filter,
-    title: "Cek Atribusi MK & Prodi",
+    title: "Filter Query-Side & Guard RT04",
     description:
-      "Filter query-side dan pemeriksaan entitas mencegah jawaban mencampur konten antar mata kuliah atau antar program studi.",
+      "Filter prodi dan fakultas query-side dipadukan dengan guard anti-injeksi serta penapisan penanda bukti palsu [S1] pada lapis serving.",
   },
   {
     icon: Wrench,
     title: "Guarded Agent B6 & 3 Fallback",
     description:
-      "Empat tool read-only dengan batas 3 langkah, dilengkapi fallback otomatis ke B4, abstain terstruktur, dan top-3 passage saat timeout.",
+      "Induk B4 dengan 4 tool read-only inti (maks. 3 langkah, 4.000 token bukti), dilengkapi fallback ke B4, abstain terstruktur, dan top-3 passage.",
   },
   {
     icon: Database,
@@ -269,10 +269,10 @@ export function OverviewPage({ health, onOpenWorkspace, onOpenAdmin }: OverviewP
             },
             {
               step: "02",
-              tag: "P9 · Verifier NLI + Atribusi",
-              title: "Verifikasi klaim & entitas",
-              desc: "mDeBERTa-v3 menilai dukungan setiap klaim terhadap passage kutipan; cek atribusi menolak klaim bila nama MK atau prodi tertukar.",
-              preview: "entailment: 0.960 · attribution: OK · tau=0.50",
+              tag: "A3 · Verifier NLI mDeBERTa-v3",
+              title: "Verifikasi & pangkas klaim",
+              desc: "mDeBERTa-v3 menilai entailment setiap klaim terhadap passage kutipan (tau=0,50, check_attribution=False) dan memangkas kalimat tak didukung.",
+              preview: "entailment: 0.960 · tau=0.50 · prune_answer: ON",
             },
             {
               step: "03",
