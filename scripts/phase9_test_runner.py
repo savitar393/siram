@@ -456,7 +456,7 @@ def summarize_phase9_test(
             "n_unenf": n_unenf,
         }
         if arm in ("b6", "b6_a50"):
-            rec["tools"] = tool_metrics(all_rows, {}, {})
+            rec["tools"] = tool_metrics(all_rows, 4000)
         systems[arm] = rec
 
     # Paired bootstrap untuk semua perbandingan resmi

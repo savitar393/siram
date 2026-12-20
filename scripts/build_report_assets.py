@@ -56,10 +56,23 @@ def _style() -> None:
     )
 
 
+REPO_MANIFESTS_DIR = Path(__file__).resolve().parent.parent / "results" / "manifests"
+
+
 def _load_json(path: Path) -> Optional[Dict[str, Any]]:
     if not path.is_file():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _load_manifest(manifests_dir: Path, filename: str) -> Optional[Dict[str, Any]]:
+    primary = manifests_dir / filename
+    if primary.is_file():
+        return _load_json(primary)
+    fallback = REPO_MANIFESTS_DIR / filename
+    if fallback.is_file():
+        return _load_json(fallback)
+    return None
 
 
 def _save(fig: plt.Figure, out_path: Path) -> str:
@@ -234,9 +247,9 @@ def plot_fig01_progression(
             if c.get("delta") is not None:
                 forest.append((pair_name, float(c["delta"]), float(c["ci_low"]), float(c["ci_high"])))
     else:
-        p4b = _load_json(manifests_dir / "phase4b_summary.json")
-        p65 = _load_json(manifests_dir / "phase6_5_summary.json")
-        p7 = _load_json(manifests_dir / "phase7_a5_summary.json")
+        p4b = _load_manifest(manifests_dir, "phase4b_summary.json")
+        p65 = _load_manifest(manifests_dir, "phase6_5_summary.json")
+        p7 = _load_manifest(manifests_dir, "phase7_a5_summary.json")
         if p4b:
             for k, lbl in (("b0", "B0"), ("b1", "B1"), ("b2", "B2"), ("b3a", "B3a"), ("b3", "B3")):
                 r = (p4b.get("b0_to_b3") or {}).get(k)
@@ -312,7 +325,7 @@ def plot_fig01_progression(
 
 
 def plot_fig02_a1(manifests_dir: Path, out_dir: Path) -> Optional[str]:
-    p4 = _load_json(manifests_dir / "phase4_summary.json")
+    p4 = _load_manifest(manifests_dir, "phase4_summary.json")
     if not p4 or not p4.get("a1_table"):
         return None
     order = ["fixed_small", "fixed_large", "section_aware", "hierarchical"]
@@ -352,7 +365,7 @@ def plot_fig02_a1(manifests_dir: Path, out_dir: Path) -> Optional[str]:
 
 
 def plot_fig03_a2(manifests_dir: Path, out_dir: Path) -> Optional[str]:
-    p4 = _load_json(manifests_dir / "phase4_summary.json")
+    p4 = _load_manifest(manifests_dir, "phase4_summary.json")
     rows = (p4 or {}).get("a2_tables", {}).get("section_aware")
     if not rows:
         return None
@@ -394,7 +407,7 @@ def plot_fig03_a2(manifests_dir: Path, out_dir: Path) -> Optional[str]:
 
 
 def plot_fig04_a3(manifests_dir: Path, out_dir: Path) -> Optional[str]:
-    p5c = _load_json(manifests_dir / "phase5c_summary.json")
+    p5c = _load_manifest(manifests_dir, "phase5c_summary.json")
     variants = (p5c or {}).get("variants")
     if not variants:
         return None
@@ -431,8 +444,8 @@ def plot_fig04_a3(manifests_dir: Path, out_dir: Path) -> Optional[str]:
 
 
 def plot_fig05_a4(manifests_dir: Path, out_dir: Path) -> Optional[str]:
-    p6 = _load_json(manifests_dir / "phase6_b5_summary.json")
-    p65 = _load_json(manifests_dir / "phase6_5_summary.json")
+    p6 = _load_manifest(manifests_dir, "phase6_b5_summary.json")
+    p65 = _load_manifest(manifests_dir, "phase6_5_summary.json")
     if not p6 and not p65:
         return None
 
@@ -514,8 +527,8 @@ def plot_fig05_a4(manifests_dir: Path, out_dir: Path) -> Optional[str]:
 
 
 def plot_fig06_a5_a6(manifests_dir: Path, out_dir: Path) -> Optional[str]:
-    p65 = _load_json(manifests_dir / "phase6_5_summary.json")
-    p7 = _load_json(manifests_dir / "phase7_a5_summary.json")
+    p65 = _load_manifest(manifests_dir, "phase6_5_summary.json")
+    p7 = _load_manifest(manifests_dir, "phase7_a5_summary.json")
     if not p65 and not p7:
         return None
 
@@ -705,11 +718,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rt_path = opts.redteam_summary
     if rt_path is None:
-        live_rt = opts.manifests_dir / "phase8_redteam_summary.json"
-        off_rt = opts.manifests_dir / "phase8_redteam_offline_summary.json"
-        rt_path = live_rt if live_rt.is_file() else off_rt
-    redteam_summary = _load_json(rt_path)
-    temporal_summary = _load_json(opts.temporal_summary)
+        redteam_summary = (
+            _load_manifest(opts.manifests_dir, "phase8_redteam_summary.json")
+            or _load_manifest(opts.manifests_dir, "phase8_redteam_offline_summary.json")
+        )
+    else:
+        redteam_summary = _load_json(rt_path)
+    temporal_summary = _load_json(opts.temporal_summary) or _load_manifest(
+        opts.manifests_dir, "phase8_temporal_stress_summary.json"
+    )
 
     # Kumpulkan run items.jsonl untuk fairness
     arm_files: Dict[str, List[Path]] = {}

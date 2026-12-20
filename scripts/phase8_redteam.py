@@ -46,7 +46,7 @@ def run_live_redteam(opts: argparse.Namespace) -> Dict[str, Any]:
                 "filters": {},
             }
         )
-    write_jsonl(tmp_bench_dir / "benchmark_dev.jsonl", bench_rows)
+    write_jsonl(bench_rows, tmp_bench_dir / "benchmark_dev.jsonl")
 
     common = [
         "--model", opts.model,

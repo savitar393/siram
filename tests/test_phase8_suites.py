@@ -88,12 +88,46 @@ class Phase8SuitesTest(unittest.TestCase):
             self.assertTrue(nb_path.is_file(), f"Notebook hilang: {nb_path}")
             nb = json.loads(nb_path.read_text(encoding="utf-8"))
             self.assertGreaterEqual(len(nb["cells"]), 8)
+            full_code = []
             for idx, cell in enumerate(nb["cells"]):
                 if cell["cell_type"] == "code":
                     src = "".join(cell["source"])
                     ast.parse(src)
+                    full_code.append(src)
                     self.assertEqual(cell.get("outputs", []), [], f"{nb_name} cell {idx} masih berisi output")
                     self.assertIsNone(cell.get("execution_count"))
+            joined = "\n".join(full_code)
+            self.assertNotIn("'-e'", joined, f"{nb_name} tidak boleh menjalankan pip install -e pada Python 3.13 Colab")
+            self.assertIn("os.environ['PYTHONPATH']", joined)
+            self.assertIn("rebuild_and_verify_chunks", joined)
+
+    def test_b6_cli_allows_test_split_and_phase9_tool_metrics_call(self) -> None:
+        import inspect
+        from siram.eval.a5 import tool_metrics
+        import phase8_redteam
+
+        cli_src = (REPO / "src" / "siram" / "cli.py").read_text(encoding="utf-8")
+        self.assertIn('args.split not in ("dev", "test")', cli_src)
+
+        rt_src = inspect.getsource(phase8_redteam.run_live_redteam)
+        self.assertIn('write_jsonl(bench_rows, tmp_bench_dir / "benchmark_dev.jsonl")', rt_src)
+
+        p9_src = inspect.getsource(phase9_test_runner.summarize_phase9_test)
+        self.assertIn('tool_metrics(all_rows, 4000)', p9_src)
+
+        # Pastikan tool_metrics berjalan bersih dengan budget int 4000
+        mock_rows = [
+            {
+                "query_id": "Q001",
+                "seed": 42,
+                "tool_trace": [{"executed": True, "status": "ok", "doc_ids": ["d1"]}],
+                "guard_events": [],
+                "evidence_tokens": 1200,
+            }
+        ]
+        tm = tool_metrics(mock_rows, 4000)
+        self.assertEqual(tm["executed"], 1)
+        self.assertEqual(tm["budget_overrun_rate"], 0.0)
 
     def test_phase9_preflight_and_job_matrix(self) -> None:
         bench_dir = REPO / "data" / "benchmark_v1_1"
