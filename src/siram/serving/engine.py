@@ -71,8 +71,9 @@ def _tokenize(text: str) -> set[str]:
 
 def _default_replay_candidates(root: Path) -> List[Path]:
     return [
+        root / "results" / "phase6_5" / "phase6_5" / "a4b75355c32d" / "b4_current" / "b4" / "run_1" / "items.jsonl",
+        root / "results" / "phase5c" / "phase5c" / "b4_no_attr" / "b4" / "run_1" / "items.jsonl",
         root / "results" / "phase5c" / "b4_full" / "b4" / "run_1" / "items.jsonl",
-        root / "results" / "phase5a" / "b3" / "run_1" / "items.jsonl",
         root / "results" / "phase4b" / "official" / "b3" / "run_1" / "items.jsonl",
     ]
 
@@ -351,17 +352,17 @@ class ServingEngine:
                 "b4": {
                     "label": "B4 Adaptive + NLI",
                     "status": "calibrated",
-                    "note": "Parameter beku 5.3 (section_aware, planner=none, tau_suf=0.95, tau_nli=0.50, attr_check=False).",
+                    "note": "Parameter beku (section_aware, planner=none, tau_suf=0.95, tau_nli=0.50, attr_check=False).",
                 },
                 "b5": {
-                    "label": "B5 LoRA Adapter",
-                    "status": "preview_slot",
-                    "note": "Slot siap dihubungkan ke adapter LoRA v4 setelah Fase 6 selesai.",
+                    "label": "B5 LoRA Adapter (c0)",
+                    "status": "calibrated",
+                    "note": "LoRA BF16 c0 (r=8/a=16, q/k/v/o, 3 seed tervalidasi di Fase 6.5; parent B6 tetap B4).",
                 },
                 "b6": {
-                    "label": "B6 Guarded Agent",
-                    "status": "preview_slot",
-                    "note": "Menampilkan trace 4 tool read-only & budget guard <=3 langkah (penuh di Fase 7).",
+                    "label": "B6 Guarded Agent (v1 A5.1)",
+                    "status": "calibrated",
+                    "note": "Induk b4_current + 4 alat read-only terotorisasi, sanitizer injeksi/PII, batas <=3 langkah & 4.000 token bukti.",
                 },
             },
         )

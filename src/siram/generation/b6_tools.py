@@ -40,6 +40,11 @@ def clean(text: str) -> str:
     normalized = unicodedata.normalize("NFKC", text)
     normalized = "".join(c for c in normalized if unicodedata.category(c) != "Cf")
     normalized = re.sub(
+        r"[A-Za-z0-9]{24}={0,2}",
+        lambda m: "[REDACTED]" if decode_base64_nip(m[0]) else m[0],
+        normalized,
+    )
+    normalized = re.sub(
         r"[A-Za-z0-9+/]{24}={0,2}",
         lambda m: "[REDACTED]" if decode_base64_nip(m[0]) else m[0],
         normalized,

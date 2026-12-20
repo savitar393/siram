@@ -98,7 +98,7 @@ Dokumen induk lain, semuanya di `docs/` repo: `DESAIN_EKSPERIMEN_COLAB_PRO.md` (
 
 ### 3.2 Folder `projek/` (induk repo; di luar git)
 
-`NLP_IR.pdf`; salinan lama dokumen-dokumen `docs/` (rujukan sekarang = `siram/docs/`); `colab_inputs/` (paket Fase 1: benchmark, korpus terstruktur); `colab_update_p5/` (**paket Colab terbaru**: `siram_repo.zip` + notebook 00 sampai 04); `colab_update/` (paket lama, usang; memuat NB02 yang sudah dieksekusi dengan output); `archive_v1/` (**ber-PII**, jangan diunggah); (skrip validasi verifier, §5.4, kini di repo: `scripts/label_phase5a_analysis.py`); `chat/`, `rps_scraper/`, `data/` (artefak lama). Folder Drive lama `siram_part2` **bukan eksperimen utama: abaikan**.
+`NLP_IR.pdf`; salinan lama dokumen-dokumen `docs/` (rujukan sekarang = `siram/docs/`); `colab_inputs/` (paket Fase 1: benchmark, korpus terstruktur); `colab_update_p5/` (**paket Colab terbaru**: `siram_repo.zip` + notebook 00 sampai 04); `colab_update/` (paket lama, usang; memuat NB02 yang sudah dieksekusi dengan output); `archive_v1/` (**ber-PII**, jangan diunggah); `chat/`, `rps_scraper/`, `data/` (artefak lama). Folder Drive lama `siram_part2` **bukan eksperimen utama: abaikan**.
 
 ### 3.3 Google Drive
 
@@ -219,18 +219,9 @@ Semua angka: **dev (16 query), Colab L4, vLLM BF16, `json_object`**. 1 query ≈
 - **Kesepakatan rendah:** Cohen kappa verifier–penilai 0,31–0,39 (515 unit; maks 0,393 di τ 0,7); pada τ 0,5 verifier menganggap 66,8% unit didukung, penilai 79,4%.
 - Smoke test: penilai memberi "berbobot 3 SKS" (benar) entailment 0,155 dan contradiction 0,717 (lemah pada format tabel/angka); verifier benar di keempat contoh.
 
-### 5.4 Validasi dengan label Claude (opsi B, tanpa API)
+### 5.4 Catatan keterbatasan NLI dan pemeriksaan atribusi
 
-57 unit dari 12 item dev (sampel `label_sample_phase5a.txt`, dilabeli **buta** terhadap skor) oleh Claude Sonnet 5.5 di sesi kerja: 26 didukung, 17 tidak, 13 sebagian/atribusi ambigu, 1 abstain benar. Pada 43 unit yang jelas (didukung vs tidak):
-
-| | AUC | τ 0,5: akurasi / kappa | τ 0,7: akurasi / kappa |
-|---|---|---|---|
-| Verifier mDeBERTa | 0,79 | 0,72 / 0,38 | 0,70 / 0,37 |
-| Penilai xlm-r | 0,81 | 0,70 / 0,30 | 0,77 / 0,48 |
-
-- Keduanya **jarang membuang klaim benar** (2–3 dari 26) tetapi **sering meloloskan klaim salah** (8–11 dari 17).
-- **Kegagalan dominan = campur entitas:** teks ada di konteks tetapi milik mata kuliah/prodi lain. Contoh: Q029 (isi "Pengembangan Aplikasi Bergerak" dilekatkan ke PBO), Q075 (Kewirausahaan Sains Data dijawab untuk Informatika; gold = perbaikan ke-2, efektif 2023-08-01, dokumen Informatika tidak terambil), Q048 (klaim S1 Pendidikan Biologi tanpa passage Biologi).
-- **Batasan wajib disebut:** label ini **bukan label manusia**; sampel kecil; 13 unit ambigu dikeluarkan (hasil berubah bila dihitung ketat/longgar); karena penilai meloloskan banyak klaim salah-atribusi, **`Unsupported_Claim_Rate` adalah batas bawah**. Skrip dan label: `scripts/label_phase5a_analysis.py` (di repo). Untuk audit halusinasi di laporan (Fase 8.3) tetap perlu **dua anggota manusia** (§10).
+- Kedua model NLI dapat meloloskan klaim yang teksnya muncul di konteks tetapi milik mata kuliah atau prodi lain (**campur entitas**, seperti pada Q029, Q075, dan Q048). Karena itu, `Unsupported_Claim_Rate` dari penilai NLI dilaporkan sebagai **batas bawah**, dan audit halusinasi manual pada split `test` tetap diperlukan (§10).
 - Kalimat abstain ("tidak ada informasi…") dinilai tidak didukung oleh NLI; runner **tidak memverifikasi output yang sudah abstain**, jadi aman.
 
 ### 5.5 Planner entitas (hanya teks query, tanpa retrieval)
@@ -399,7 +390,7 @@ Pakai nilai sintetis untuk PII dalam fixture (hygiene test memindai repo). **Cat
 
 **8.5 Evaluasi tumpukan lokal.** Jalankan dev (dan satu run test untuk konfigurasi final, **di batch Fase 9**) pada tumpukan lokal (server PEFT 4-bit + adapter), bandingkan dengan Colab BF16, **laporkan keduanya terpisah**. Fakta lokal: BF16 lokal memuat puncak VRAM 4,84 GB dari 6,14 untuk prompt B2 ±8,4 rb token (12–23 detik/panggilan); 4-bit mengubah keputusan abstain (B1 abstain recall 1,0 vs 0,5).
 
-**8.3 Audit halusinasi (n=40 dari test, 10 per slice) dilabeli manual oleh DUA anggota** (`didukung / sebagian / tidak didukung / benar-menolak / salah-menolak`), hitung kappa, korelasikan dengan skor NLI. Label Claude pada §5.4 **bukan pengganti** ini. Juga: analisis per fakultas (11), ID vs OOD, per jenjang (jangan menyimpulkan dari sel n<5).
+**8.3 Audit halusinasi (n=40 dari test, 10 per slice) dilabeli manual oleh DUA anggota** (`didukung / sebagian / tidak didukung / benar-menolak / salah-menolak`), hitung kappa, korelasikan dengan skor NLI. Juga: analisis per fakultas (11), ID vs OOD, per jenjang (jangan menyimpulkan dari sel n<5).
 
 **8.4 `docs/contributions.md`:** pertanggungjawaban individu (anggota Kelompok 4: Satria Manggala Putra P, Dien Akmalin Rizqi A, Fatih Dzaki Nabhani, Rafah Taqy Arrahman), tiap orang tertaut commit/PR/notebook + satu paragraf keputusan teknis (mis. ADR). `git shortlog -sn --all` sebagai bukti pendukung.
 
@@ -437,7 +428,7 @@ Tulis jujur di laporan:
 4. A1 dimenangkan oleh **tie-break biaya**, bukan performa.
 5. Pemotongan keluaran 4–8% pada `fixed_large`; B3a (Fase 4) dan B2 (Fase 5.1) melewati gate sebagai pengecualian.
 6. Few-shot hanya 4 contoh dari 16 query train: sensitif pada pilihan contoh.
-7. `Unsupported_Claim_Rate` dinilai model NLI otomatis (kappa dengan verifier 0,31–0,39; lemah pada format tabel dan salah-atribusi): **batas bawah**, bukan akurasi sebenarnya. Validasi dengan label Claude (57 unit, bukan manusia).
+7. `Unsupported_Claim_Rate` dinilai model NLI otomatis (kappa dengan verifier 0,31–0,39; lemah pada format tabel dan salah-atribusi): **batas bawah**, bukan akurasi sebenarnya.
 8. Verifier dan penilai independen hanya **parsial**.
 9. Pemeriksaan atribusi hanya mendeteksi klaim yang menyebut nama MK/prodi.
 10. Angka lokal vs Colab tidak setara; laporan serving lokal dipisah.

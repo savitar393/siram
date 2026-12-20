@@ -556,8 +556,8 @@ def run_generation(
         from siram.generation.b6 import Agent, Policy, guard_query
         from siram.generation.b6_tools import Catalog
 
-        if split != "dev" or resume:
-            raise ValueError("B6 fase 7 hanya menerima dev tanpa resume. Gunakan direktori baru.")
+        if split not in ("dev", "test") or resume:
+            raise ValueError("B6 hanya menerima split dev atau test tanpa resume. Gunakan direktori baru.")
         if not b6_parent or not callable(token_counter) or not callable(
             getattr(token_counter, "count_messages", None)
         ):

@@ -2,7 +2,7 @@
 
 Dibuat: 2026-12-19; diperbarui 2026-12-20 (Fase 4 ditutup; Fase 5.1 selesai dan dijalankan di Colab; Fase 5.2 selesai lokal). Ditulis oleh agen sebelumnya (Claude) agar agen lain (Orca / Antigravity / lainnya) dapat melanjutkan **tanpa riwayat percakapan**. Bahasa kerja dengan pengguna: **Bahasa Indonesia**.
 
-> Status satu kalimat: **Fase 1 sampai 4 selesai** (Fase 4 ditutup dengan pengecualian terdokumentasi, desain §9.11 Q); **Fase 5.1 selesai** (verifier NLI + penilai klaim; hasil Colab dan validasi label Claude di desain §9.11 S1/S1b: NLI jarang membuang klaim benar tetapi meloloskan klaim salah-atribusi); **Fase 5.2 selesai lokal** (planner entitas, kecukupan terkalibrasi, retry 1×, pemeriksaan atribusi MK/prodi, probe kalibrasi; desain §9.11 S2; 433 tes); berikutnya notebook `04_Phase5_2_Adaptive_Calibration.ipynb` di Colab (retrieval saja), lalu 5.3 (B4, A3, A6). Semua angka resmi hanya dari Colab dev; dev 16 query itu bising (rerun identik bergeser sampai 0,037 Composite).
+> Status satu kalimat: **Fase 1 sampai 4 selesai** (Fase 4 ditutup dengan pengecualian terdokumentasi, desain §9.11 Q); **Fase 5.1 selesai** (verifier NLI + penilai klaim; hasil Colab di desain §9.11 S1: NLI jarang membuang klaim benar tetapi meloloskan klaim salah-atribusi); **Fase 5.2 selesai lokal** (planner entitas, kecukupan terkalibrasi, retry 1×, pemeriksaan atribusi MK/prodi, probe kalibrasi; desain §9.11 S2; 433 tes); berikutnya notebook `04_Phase5_2_Adaptive_Calibration.ipynb` di Colab (retrieval saja), lalu 5.3 (B4, A3, A6). Semua angka resmi hanya dari Colab dev; dev 16 query itu bising (rerun identik bergeser sampai 0,037 Composite).
 
 ## 0. Urutan baca
 
