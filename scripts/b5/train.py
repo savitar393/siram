@@ -28,10 +28,11 @@ from siram.generation.b5.train import train_one_seed
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path("configs/b5/train.yaml"))
+    parser.add_argument("--config", type=Path, default=Path("configs/b5/train_v4_c3.yaml"))
     parser.add_argument("--seed", type=int, default=None, help="Latih satu seed tertentu")
     parser.add_argument("--all-seeds", action="store_true", help="Latih semua seed di config")
     parser.add_argument("--max-steps", type=int, default=0, help="Override max optimizer steps")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Override folder dataset B5")
     parser.add_argument("--output-dir", type=Path, default=None, help="Override folder adapter")
     parser.add_argument(
         "--strict-data",
@@ -45,18 +46,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    cfg = load_b5_train_config(args.config)
+    use_4bit = bool((cfg.quantization or {}).get("load_in_4bit", False))
+
     try:
         import torch  # noqa: F401
         import transformers  # noqa: F401
         import peft  # noqa: F401
-        import bitsandbytes  # noqa: F401
+        if use_4bit:
+            import bitsandbytes  # noqa: F401
     except Exception as exc:  # noqa: BLE001
         print("[ERROR] Dependensi B5 belum lengkap.")
         print(f"        {exc}")
-        print("        Jalankan: bash scripts/b5/00_setup.sh")
+        print("        Pasang peft/transformers/accelerate (dan bitsandbytes jika mode 4-bit).")
         return 1
 
-    cfg = load_b5_train_config(args.config)
+    if args.data_dir is not None:
+        from dataclasses import replace
+
+        cfg = replace(cfg, data_dir=args.data_dir)
     if args.output_dir is not None:
         from dataclasses import replace
 
@@ -95,13 +103,18 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print("=== Konfigurasi B5 ===")
     print(f"  base model : {cfg.base_model} (revision={cfg.model_revision or 'main/resolved'})")
+    print(f"  mode       : {'qlora-4bit' if use_4bit else 'lora-bf16'} | opt={cfg.optimizer} wd={cfg.weight_decay}")
+    print(f"  config_sha : {cfg.config_hash()[:16]}")
     print(f"  data       : {cfg.data_dir} -> {', '.join(cfg.train_files)}")
     print(f"  dev        : {cfg.dev_file}")
     print(f"  adapter    : {cfg.output_dir}")
     print(f"  seeds      : {seeds}")
     print(f"  max_seq    : {cfg.max_seq_length}")
     print(f"  loss chunk : {cfg.loss_chunk_size}")
-    print(f"  rank/alpha : {cfg.lora.get('r')}/{cfg.lora.get('alpha')} dropout={cfg.lora.get('dropout')}")
+    print(
+        f"  LoRA       : r/a={cfg.lora.get('r')}/{cfg.lora.get('alpha')} "
+        f"dropout={cfg.lora.get('dropout')} targets={cfg.lora.get('target_modules')}"
+    )
     print(f"  epochs     : {cfg.num_train_epochs} (max_steps={max_steps})")
     print(f"  LR         : {cfg.learning_rate}")
     print(f"  batch      : {cfg.per_device_batch_size} x accum {cfg.gradient_accumulation_steps}")

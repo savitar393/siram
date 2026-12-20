@@ -7,6 +7,8 @@ dievaluasi dengan backend yang sama untuk B4 (base-only) dan B5 (adapter).
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List
@@ -24,9 +26,9 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
 
 @dataclass(frozen=True)
 class B5DataConfig:
-    benchmark_dir: Path = Path("data/benchmark")
-    processed_dir: Path = Path("data/processed")
-    output_dir: Path = Path("data/b5")
+    benchmark_dir: Path = Path("data/benchmark_v1_1")
+    processed_dir: Path = Path("data/processed_v1_1")
+    output_dir: Path = Path("data/b5_v4")
     retrieval: Dict[str, Any] = field(default_factory=dict)
     synthetic: Dict[str, Any] = field(default_factory=dict)
 
@@ -53,14 +55,14 @@ class B5DataConfig:
 class B5TrainConfig:
     base_model: str = "Qwen/Qwen3-1.7B"
     model_revision: str = ""
-    data_dir: Path = Path("data/b5")
+    data_dir: Path = Path("data/b5_v4")
     train_files: List[str] = field(
-        default_factory=lambda: ["train_core.jsonl", "train_synthetic.jsonl"]
+        default_factory=lambda: ["train_core_strict.jsonl", "train_synthetic.jsonl"]
     )
     dev_file: str = "dev_core.jsonl"
-    output_dir: Path = Path("adapters/b5")
+    output_dir: Path = Path("adapters/b5_v4")
     seeds: List[int] = field(default_factory=lambda: [42, 43, 44])
-    max_seq_length: int = 3072
+    max_seq_length: int = 9216
     per_device_batch_size: int = 1
     gradient_accumulation_steps: int = 8
     num_train_epochs: int = 2
@@ -125,6 +127,11 @@ class B5TrainConfig:
             "lora": dict(self.lora),
             "quantization": dict(self.quantization),
         }
+
+    def config_hash(self) -> str:
+        """Hash deterministik konfigurasi training untuk pembekuan Gate G8."""
+        blob = json.dumps(self.as_dict(), ensure_ascii=False, sort_keys=True).encode("utf-8")
+        return hashlib.sha256(blob).hexdigest()
 
 
 @dataclass(frozen=True)

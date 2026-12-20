@@ -21,10 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from siram.generation.b5.data import (
+    DEFAULT_OOD_FACULTIES,
     corpus_by_doc_id,
     excluded_doc_and_course_ids,
+    find_ood_faculty_hits,
     load_corpus_docs,
     normalize_ws,
+    validate_messages,
 )
 from siram.io_utils import read_jsonl
 
@@ -77,10 +80,16 @@ def _evidence_in_train(train_rows: List[Dict[str, Any]], test_rows: List[Dict[st
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--benchmark-dir", type=Path, default=Path("data/benchmark"))
-    parser.add_argument("--data-dir", type=Path, default=Path("data/b5"))
-    parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--strict", action="store_true", help="Exit 1 bila ada overlap konteks")
+    parser.add_argument("--benchmark-dir", type=Path, default=Path("data/benchmark_v1_1"))
+    parser.add_argument("--data-dir", type=Path, default=Path("data/b5_v4"))
+    parser.add_argument("--processed-dir", type=Path, default=Path("data/processed_v1_1"))
+    parser.add_argument(
+        "--ood-faculties",
+        nargs="*",
+        default=list(DEFAULT_OOD_FACULTIES),
+        help="Daftar kode fakultas OOD yang wajib absen dari data training (A4)",
+    )
+    parser.add_argument("--strict", action="store_true", help="Exit 1 bila ada overlap atau pelanggaran OOD/format")
     args = parser.parse_args(argv)
 
     benchmark = args.benchmark_dir
@@ -119,7 +128,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     synthetic_docs = {
         str(d)
         for row in synthetic
-        for d in ((row.get("metadata") or {}).get("doc_ids") or [])
+        for d in (
+            list((row.get("metadata") or {}).get("doc_ids") or [])
+            + [
+                str(p.get("doc_id"))
+                for p in ((row.get("metadata") or {}).get("passages") or [])
+                if p.get("doc_id")
+            ]
+        )
+        if d
     }
     synthetic_kode = {
         str(corpus[d].get("kode_mk"))
@@ -128,6 +145,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     }
     synthetic_hits = sorted(synthetic_docs & excluded_docs)
     synthetic_kode_hits = sorted(synthetic_kode & excluded_kode)
+
+    ood_list = [str(f).strip().upper() for f in args.ood_faculties if str(f).strip()]
+    strict_ood_hits = find_ood_faculty_hits(strict_rows, corpus, ood_faculties=ood_list)
+    synthetic_ood_hits = find_ood_faculty_hits(synthetic, corpus, ood_faculties=ood_list)
+
+    format_errors = [
+        {"id": row.get("id"), "errors": errs[:4]}
+        for row in [*strict_rows, *synthetic]
+        for errs in [validate_messages(row.get("messages") or [], row.get("target"))]
+        if errs
+    ]
 
     out = {
         "query_ids": {
@@ -164,11 +192,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             "overlap_docs_dev_test": synthetic_hits,
             "overlap_kode_mk_dev_test": synthetic_kode_hits,
         },
-        "test_evidence_in_train_core": _evidence_in_train(core_rows, test),
+        "ood_purity": {
+            "ood_faculties": ood_list,
+            "train_core_strict_ood_hits": strict_ood_hits,
+            "train_synthetic_ood_hits": synthetic_ood_hits,
+        },
+        "format_errors": format_errors[:20],
+        "n_format_errors": len(format_errors),
+        "test_evidence_in_train_core": _evidence_in_train(strict_rows or core_rows, test),
         "strict_context_expected": {
             "train_core_strict_present": strict_present,
             "train_core_strict_clean": strict_present and not context_hits(context_strict),
             "synthetic_clean": not synthetic_hits and not synthetic_kode_hits,
+            "ood_clean": not strict_ood_hits and not synthetic_ood_hits,
+            "format_clean": not format_errors,
         },
     }
 
@@ -179,11 +216,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         or bool(context_hits(strict_context))
         or bool(synthetic_hits)
         or bool(synthetic_kode_hits)
+        or bool(strict_ood_hits)
+        or bool(synthetic_ood_hits)
+        or bool(format_errors)
     )
     if args.strict and violations:
         print(
-            "\n[STRICT] Ada overlap dokumen dev/test pada data training "
-            "(train_core_strict/train_synthetic).",
+            "\n[STRICT] Gagal audit B5: ditemukan overlap dev/test, kebocoran OOD, atau format pesan tidak valid.",
             file=sys.stderr,
         )
         return 1

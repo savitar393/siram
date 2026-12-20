@@ -1,0 +1,43 @@
+# Data B5 v4 (Fase 6 / P10): retrieval-matched section_aware + bebas OOD + gerbang NLI >= 0.7.
+# Output dipisahkan di data/b5_v4 agar artefak lama tetap utuh.
+
+benchmark_dir: data/benchmark_v1_1
+processed_dir: data/processed_v1_1
+output_dir: data/b5_v4
+
+retrieval:
+  mode: hybrid_rerank
+  strategy: section_aware
+  qdrant_url: http://localhost:6333
+  top_k: 5
+  candidate_k: 30
+  max_chars_per_passage: 2600
+  dedup_by_doc: false
+  use_query_filters: true
+  rrf_k: 60
+  planner: none
+  max_subqueries: 3
+  sufficiency: calibrated
+  sufficiency_threshold: 0.95
+  max_retrieval_retries: 1
+  use_verifier: true
+  check_attribution: false
+
+synthetic:
+  seed: 42
+  max_docs: 480
+  max_chars_per_passage: 2600
+  max_answer_words: 100
+  top_k: 5
+  use_retriever: true
+  use_nli_gate: true
+  nli_threshold: 0.7
+  excluded_faculties:
+    - FEB
+    - FH
+    - FMIPA
+  exclude_kinds: []
+  easy: 60
+  multi_hop: 60
+  temporal_conflict: 60
+  unanswerable: 60

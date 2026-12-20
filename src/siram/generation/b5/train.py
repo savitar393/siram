@@ -1,17 +1,20 @@
-"""Training QLoRA B5 (PEFT) dengan loop PyTorch minimal.
+"""Training LoRA BF16 / QLoRA NF4 B5 (PEFT) dengan loop PyTorch minimal.
 
 Modul ini sengaja tidak memakai ``trl``/``Trainer`` agar dependensi lebih kecil
-dan perilaku masking prompt/loss mudah diaudit. Semua import berat dilakukan di
-dalam fungsi, sehingga modul data tetap bisa diuji tanpa GPU.
+dan perilaku masking prompt/loss mudah diaudit. Mendukung mode BF16 penuh
+(Colab Pro L4, ADR-07: ``load_in_4bit=False``, ``adamw_torch_fused``) maupun
+QLoRA 4-bit NF4 (GPU kecil lokal). Semua import berat dilakukan di dalam fungsi
+sehingga modul data dan helper tetap bisa diuji di CPU tanpa GPU.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import statistics
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 # Harus diset sebelum CUDA diinisialisasi. Mengurangi fragmen reserved memory
 # yang terlihat pada smoke test RTX 4050 6 GB.
@@ -19,6 +22,63 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 from siram.generation.b5.config import B5TrainConfig
 from siram.io_utils import compute_file_sha256, read_jsonl, write_json
+
+
+def _normalize_target_modules(raw: Any) -> Union[str, List[str]]:
+    """Normalkan target_modules PEFT; pertahankan string khusus seperti 'all-linear'."""
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        return cleaned or ["q_proj", "k_proj", "v_proj", "o_proj"]
+    if raw:
+        return [str(m) for m in raw]
+    return ["q_proj", "k_proj", "v_proj", "o_proj"]
+
+
+def _build_optimizer(trainable: Sequence[Any], cfg: B5TrainConfig) -> Any:
+    """Bangun optimizer dengan weight_decay yang selalu diteruskan."""
+    import torch
+
+    lr = float(cfg.learning_rate)
+    wd = float(cfg.weight_decay)
+    name = str(cfg.optimizer or "adamw_torch_fused").strip().lower()
+    if name == "paged_adamw_8bit":
+        try:
+            from bitsandbytes.optim import PagedAdamW8bit
+
+            return PagedAdamW8bit(trainable, lr=lr, weight_decay=wd)
+        except Exception:
+            return torch.optim.AdamW(trainable, lr=lr, weight_decay=wd)
+    if name == "adamw_torch_fused":
+        try:
+            return torch.optim.AdamW(
+                trainable,
+                lr=lr,
+                weight_decay=wd,
+                fused=bool(torch.cuda.is_available()),
+            )
+        except (RuntimeError, TypeError):
+            return torch.optim.AdamW(trainable, lr=lr, weight_decay=wd)
+    return torch.optim.AdamW(trainable, lr=lr, weight_decay=wd)
+
+
+def _length_summary(lengths: Sequence[int]) -> Dict[str, Any]:
+    if not lengths:
+        return {"min": 0, "median": 0.0, "p95": 0, "max": 0}
+    ordered = sorted(int(x) for x in lengths)
+    p95_idx = min(len(ordered) - 1, max(0, math.ceil(0.95 * len(ordered)) - 1))
+    return {
+        "min": ordered[0],
+        "median": round(float(statistics.median(ordered)), 1),
+        "p95": ordered[p95_idx],
+        "max": ordered[-1],
+    }
+
+
+def _dir_size_mb(path: Path) -> float:
+    if not path.exists():
+        return 0.0
+    total = sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+    return round(total / (1024.0 * 1024.0), 3)
 
 
 def _torch_dtype(name: str = "bf16") -> Any:
@@ -102,7 +162,14 @@ def _load_rows(
     max_seq_length: int,
 ) -> Tuple[List[Dict[str, List[int]]], Dict[str, Any]]:
     encoded: List[Dict[str, List[int]]] = []
-    stats = {"files": [], "n_rows": 0, "n_encoded": 0, "n_skipped": 0, "skipped": []}
+    lengths: List[int] = []
+    stats: Dict[str, Any] = {
+        "files": [],
+        "n_rows": 0,
+        "n_encoded": 0,
+        "n_skipped": 0,
+        "skipped": [],
+    }
     for path in paths:
         rows = read_jsonl(path)
         stats["files"].append({"path": str(path), "sha256": compute_file_sha256(path), "n": len(rows)})
@@ -116,7 +183,9 @@ def _load_rows(
                     stats["skipped"].append(row.get("id"))
                 continue
             encoded.append(item)
+            lengths.append(len(item["input_ids"]))
             stats["n_encoded"] += 1
+    stats["token_lengths"] = _length_summary(lengths)
     return encoded, stats
 
 
@@ -160,10 +229,13 @@ class _Collator:
 
 def _load_model_and_tokenizer(cfg: B5TrainConfig) -> Tuple[Any, Any, Any]:
     import torch
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    import transformers
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    dtype = _torch_dtype(str(cfg.quantization.get("compute_dtype", "bf16")))
+    quant = cfg.quantization or {}
+    use_4bit = bool(quant.get("load_in_4bit", False))
+    dtype = _torch_dtype(str(quant.get("compute_dtype", "bf16")))
     revision = cfg.model_revision or None
     tokenizer = AutoTokenizer.from_pretrained(
         cfg.base_model,
@@ -175,36 +247,47 @@ def _load_model_and_tokenizer(cfg: B5TrainConfig) -> Tuple[Any, Any, Any]:
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
 
-    quant = cfg.quantization
-    bnb_config = BitsAndBytesConfig(
-        load_in_4bit=bool(quant.get("load_in_4bit", True)),
-        bnb_4bit_quant_type=str(quant.get("quant_type", "nf4")),
-        bnb_4bit_use_double_quant=bool(quant.get("double_quant", True)),
-        bnb_4bit_compute_dtype=dtype,
-    )
-    # transformers 5.x memakai ``dtype``; 4.x masih memakai ``torch_dtype``.
-    import transformers
-
     dtype_keyword = "dtype" if int(transformers.__version__.split(".", 1)[0]) >= 5 else "torch_dtype"
-    model = AutoModelForCausalLM.from_pretrained(
-        cfg.base_model,
-        revision=revision,
-        quantization_config=bnb_config,
-        device_map={"": 0},
-        low_cpu_mem_usage=True,
-        trust_remote_code=False,
-        **{dtype_keyword: dtype},
-    )
-    model = prepare_model_for_kbit_training(
-        model,
-        use_gradient_checkpointing=bool(cfg.gradient_checkpointing),
-    )
+    load_kwargs: Dict[str, Any] = {
+        "revision": revision,
+        "device_map": {"": 0},
+        "low_cpu_mem_usage": True,
+        "trust_remote_code": False,
+        dtype_keyword: dtype,
+    }
+    if use_4bit:
+        from peft import prepare_model_for_kbit_training
+        from transformers import BitsAndBytesConfig
+
+        load_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type=str(quant.get("quant_type", "nf4")),
+            bnb_4bit_use_double_quant=bool(quant.get("double_quant", True)),
+            bnb_4bit_compute_dtype=dtype,
+        )
+    else:
+        load_kwargs["attn_implementation"] = "sdpa"
+
+    try:
+        model = AutoModelForCausalLM.from_pretrained(cfg.base_model, **load_kwargs)
+    except TypeError:
+        load_kwargs.pop("attn_implementation", None)
+        model = AutoModelForCausalLM.from_pretrained(cfg.base_model, **load_kwargs)
+
+    if use_4bit:
+        model = prepare_model_for_kbit_training(
+            model,
+            use_gradient_checkpointing=bool(cfg.gradient_checkpointing),
+        )
+    elif cfg.gradient_checkpointing:
+        model.enable_input_require_grads()
+
     lora = cfg.lora
     peft_config = LoraConfig(
-        r=int(lora.get("r", 8)),
-        lora_alpha=int(lora.get("alpha", 16)),
+        r=int(lora.get("r", 16)),
+        lora_alpha=int(lora.get("alpha", 32)),
         lora_dropout=float(lora.get("dropout", 0.05)),
-        target_modules=list(lora.get("target_modules") or ["q_proj", "k_proj", "v_proj", "o_proj"]),
+        target_modules=_normalize_target_modules(lora.get("target_modules")),
         bias=str(lora.get("bias", "none")),
         task_type="CAUSAL_LM",
     )
@@ -214,7 +297,8 @@ def _load_model_and_tokenizer(cfg: B5TrainConfig) -> Tuple[Any, Any, Any]:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.print_trainable_parameters()
     print(
-        f"[memory] gradient_checkpointing={getattr(model, 'is_gradient_checkpointing', None)} "
+        f"[memory] mode={'qlora-4bit' if use_4bit else 'lora-bf16'} "
+        f"gradient_checkpointing={getattr(model, 'is_gradient_checkpointing', None)} "
         f"allocated={torch.cuda.memory_allocated() / (1024**3):.2f} GiB "
         f"reserved={torch.cuda.memory_reserved() / (1024**3):.2f} GiB"
     )
@@ -243,23 +327,23 @@ def _forward_loss(
     batch: Dict[str, Any],
     dtype: Any,
     *,
-    chunk_size: int = 256,
+    chunk_size: int = 0,
     backward_scale: Optional[float] = None,
 ) -> Any:
-    """Hitung loss hanya pada posisi completion, secara chunk.
+    """Hitung loss hanya pada posisi completion.
 
-    ``logits_to_keep`` membatasi proyeksi lm_head ke token assistant. Namun
-    completion sintetis bisa sangat panjang; menghitung ``cross_entropy``
-    sekaligus membuat satu alokasi float besar. Di sini loss dihitung per chunk
-    dan di-backward per chunk agar puncak memori tidak menumpuk.
+    ``logits_to_keep`` membatasi proyeksi ``lm_head`` ke token assistant. Bila
+    ``chunk_size <= 0`` (disarankan di GPU 24 GB seperti L4), ``cross_entropy``
+    dihitung dalam satu pass tanpa ``retain_graph=True``. Untuk GPU 6 GB, set
+    ``chunk_size > 0`` (mis. 128) agar puncak memori logits tetap kecil.
 
-    ``backward_scale`` diisi ``1 / gradient_accumulation_steps`` saat training.
+    ``backward_scale`` diisi ``1 / actual_accum`` saat training.
     Return selalu tensor scalar yang sudah detached (aman untuk logging).
     """
     import torch
     import torch.nn.functional as F
 
-    chunk_size = max(1, int(chunk_size))
+    chunk_size = int(chunk_size)
     labels = batch["labels"]
     keep_mask = torch.zeros_like(labels, dtype=torch.bool)
     keep_mask[:, :-1] = labels[:, 1:] != -100
@@ -280,13 +364,18 @@ def _forward_loss(
                 logits_to_keep=keep_mask,
             )
         except TypeError:
-            # Fallback untuk transformers lama yang belum mendukung logits_to_keep.
             loss = model(**batch).loss
             return _finish(loss, 1)
 
         logits = outputs.logits
         if logits.ndim == 2 and int(logits.shape[0]) == int(targets.numel()):
             total_items = int(targets.numel())
+            if chunk_size <= 0 or total_items <= chunk_size:
+                loss = F.cross_entropy(logits.float(), targets, reduction="mean")
+                if backward_scale is not None:
+                    (loss * float(backward_scale)).backward()
+                return loss.detach()
+
             total_loss = torch.zeros((), device=logits.device, dtype=torch.float32)
             for start in range(0, total_items, chunk_size):
                 end = min(start + chunk_size, total_items)
@@ -298,8 +387,6 @@ def _forward_loss(
                     reduction="sum",
                 )
                 if backward_scale is not None:
-                    # retain_graph untuk chunk non-final karena graph model
-                    # dipakai bersama; chunk terakhir membebaskan graph.
                     (chunk_loss * (float(backward_scale) / total_items)).backward(
                         retain_graph=end < total_items
                     )
@@ -307,7 +394,6 @@ def _forward_loss(
                 del chunk_logits, chunk_targets, chunk_loss
             return (total_loss / total_items).detach()
 
-        # Fallback bila implementasi model mengabaikan logits_to_keep.
         loss = model(**batch).loss
         return _finish(loss, 1)
 
@@ -351,6 +437,7 @@ def train_one_seed(
     ) or _tokenizer_snapshot(tokenizer)
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
 
     train_paths = [cfg.data_dir / name for name in cfg.train_files]
     missing = [str(path) for path in train_paths if not path.exists()]
@@ -390,15 +477,7 @@ def train_one_seed(
     trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
     if not trainable:
         raise RuntimeError("Tidak ada parameter trainable; cek target_modules LoRA.")
-    if cfg.optimizer == "paged_adamw_8bit":
-        try:
-            from bitsandbytes.optim import PagedAdamW8bit
-
-            optimizer = PagedAdamW8bit(trainable, lr=float(cfg.learning_rate))
-        except Exception:
-            optimizer = torch.optim.AdamW(trainable, lr=float(cfg.learning_rate))
-    else:
-        optimizer = torch.optim.AdamW(trainable, lr=float(cfg.learning_rate))
+    optimizer = _build_optimizer(trainable, cfg)
 
     updates_per_epoch = max(1, math.ceil(len(train_loader) / grad_accum))
     max_steps = int(max_steps_override or cfg.max_steps)
@@ -419,26 +498,28 @@ def train_one_seed(
     best_epoch = 0
     patience_left = int(cfg.early_stopping_patience)
     global_step = 0
-    micro_step = 0
     started_training = time.perf_counter()
     model.train()
 
     for epoch in range(1, int(cfg.num_train_epochs) + 1):
         epoch_losses: List[float] = []
-        for batch in train_loader:
+        n_batches = len(train_loader)
+        optimizer.zero_grad(set_to_none=True)
+        for batch_idx, batch in enumerate(train_loader, start=1):
+            group_start = ((batch_idx - 1) // grad_accum) * grad_accum
+            actual_accum = min(grad_accum, n_batches - group_start)
             batch = {key: value.to("cuda") for key, value in batch.items()}
             loss = _forward_loss(
                 model,
                 batch,
                 dtype,
                 chunk_size=cfg.loss_chunk_size,
-                backward_scale=1.0 / grad_accum,
+                backward_scale=1.0 / max(1, actual_accum),
             )
             epoch_losses.append(float(loss.detach().cpu()))
-            micro_step += 1
 
-            is_last_micro = micro_step == len(train_loader) * epoch
-            if micro_step % grad_accum == 0 or is_last_micro:
+            is_last_micro = batch_idx == n_batches
+            if batch_idx % grad_accum == 0 or is_last_micro:
                 torch.nn.utils.clip_grad_norm_(trainable, float(cfg.max_grad_norm))
                 optimizer.step()
                 scheduler.step()
@@ -497,10 +578,11 @@ def train_one_seed(
         else None
     )
     manifest = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "seed": seed,
         "config": cfg.as_dict(),
+        "config_hash": cfg.config_hash(),
         "base_model": cfg.base_model,
         "model_revision": cfg.model_revision,
         "resolved_model_revision": resolved_revision,
@@ -517,6 +599,7 @@ def train_one_seed(
         "adapter": {
             "best": str(best_dir),
             "last": str(last_dir),
+            "best_size_mb": _dir_size_mb(best_dir),
             "best_sha256": compute_file_sha256(best_dir / "adapter_model.safetensors")
             if (best_dir / "adapter_model.safetensors").exists()
             else "",

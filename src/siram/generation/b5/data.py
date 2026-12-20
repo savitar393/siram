@@ -17,7 +17,7 @@ import json
 import re
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from siram.generation.config import CONFIG_PROMPTS, DEFAULT_MAX_CHARS_PER_PASSAGE, split_path
 from siram.generation.prompts import build_messages
@@ -28,6 +28,15 @@ from siram.io_utils import read_jsonl
 B5_PROMPT_ID = CONFIG_PROMPTS["b4"]
 MAX_QUOTE_CHARS = 300
 MAX_CLAIMS = 8
+DEFAULT_OOD_FACULTIES: Tuple[str, ...] = ("FEB", "FH", "FMIPA")
+CONTRACT_KEY_ORDER: Tuple[str, ...] = (
+    "answer",
+    "claims",
+    "citations",
+    "valid_time",
+    "verdict",
+    "abstain_reason",
+)
 
 _WS = re.compile(r"\s+")
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?;])\s+")
@@ -54,6 +63,50 @@ def _ends_with_abbreviation(sentence: str) -> bool:
 def normalize_ws(text: Any) -> str:
     """Rapikan whitespace tanpa mengubah urutan/isi kata."""
     return _WS.sub(" ", str(text or "")).strip()
+
+
+def order_target_keys(target: Mapping[str, Any]) -> Dict[str, Any]:
+    """Susun kunci target sesuai urutan kontrak B4/B5 (bukan urutan alfabet)."""
+    ordered: Dict[str, Any] = {}
+    for key in CONTRACT_KEY_ORDER:
+        if key in target:
+            ordered[key] = target[key]
+    for key, value in target.items():
+        if key not in ordered:
+            ordered[key] = value
+    return ordered
+
+
+def format_valid_time(version: Any = "", effective_date: Any = "") -> str:
+    """Format valid_time standar sesuai RAG_RULES_V3 & fewshot_v1.
+
+    Jika versi dan tanggal efektif keduanya ada: ``"YYYY-vN, efektif YYYY-MM-DD"``.
+    Jika hanya salah satu ada, kembalikan nilai yang tersedia.
+    """
+    ver_match = _VERSION_PATTERN.search(str(version or ""))
+    date_match = _DATE_PATTERN.search(str(effective_date or ""))
+    ver = ver_match.group(0) if ver_match else ""
+    eff = date_match.group(0) if date_match else ""
+    if ver and eff:
+        return f"{ver}, efektif {eff}"
+    return eff or ver
+
+
+def format_doc_chunk_header(doc: Mapping[str, Any], section: str = "umum") -> str:
+    """Bangun header kontekstual yang selaras dengan chunk v1.1 (chunking.py)."""
+    kode_fak = str(doc.get("kode_fakultas") or "").strip()
+    fakultas = str(doc.get("fakultas") or "").strip()
+    fak_label = f"{kode_fak} - {fakultas}" if (kode_fak and fakultas) else (kode_fak or fakultas or "-")
+    jenjang = str(doc.get("jenjang") or "").strip()
+    prodi = str(doc.get("prodi") or "").strip()
+    prodi_label = f"{jenjang} {prodi}".strip() or "-"
+    return (
+        f"[Fakultas: {fak_label} | Prodi: {prodi_label} | "
+        f"Kode MK: {doc.get('kode_mk', '')} | Mata Kuliah: {doc.get('nama_mk', '')} | "
+        f"Semester: {doc.get('semester', '')} | SKS: {doc.get('sks', '')} | "
+        f"Versi: {doc.get('version', '')} | Efektif: {doc.get('effective_date', '')} | "
+        f"Seksi: {section}]"
+    )
 
 
 def split_sentences(text: str, max_sentences: int = MAX_CLAIMS) -> List[str]:
@@ -100,18 +153,24 @@ def _contains_normalized(haystack: str, needle: str) -> bool:
 def _best_sentence_quote(passage: RetrievedPassage, reference: str) -> str:
     """Pilih kalimat passage dengan overlap tertinggi terhadap referensi."""
     reference_terms = _terms(reference)
-    body = _body_text(passage.text)
-    # Untuk klaim temporal, jangan ambil header/awal section; ambil jendela
-    # teks di sekitar versi/tanggal agar quote benar-benar mendukung klaim.
+    full_text = str(passage.text or "")
+    body = _body_text(full_text)
+    # Untuk klaim temporal, ambil jendela teks di sekitar versi/tanggal (cek body
+    # lebih dulu, lalu header chunk seperti ``Versi: 2026-v2 | Efektif: 2025-08-01``).
     for pattern in (_DATE_PATTERN, _VERSION_PATTERN):
         for match in pattern.finditer(reference):
             token = match.group(0)
-            position = body.find(token)
-            if position < 0:
-                continue
-            start = max(0, position - 120)
-            end = min(len(body), position + len(token) + 120)
-            return _limit_quote(body[start:end])
+            for source in (body, full_text):
+                position = source.find(token)
+                if position < 0:
+                    continue
+                if source is full_text and "Versi:" in full_text[: position + len(token) + 40]:
+                    header_match = re.search(r"Versi:[^|\]]+\|\s*Efektif:[^|\]]+", full_text)
+                    if header_match and token in header_match.group(0):
+                        return _limit_quote(header_match.group(0))
+                start = max(0, position - 120)
+                end = min(len(source), position + len(token) + 120)
+                return _limit_quote(source[start:end])
     best_sentence = ""
     best_score = -1
     for sentence in split_sentences(body, max_sentences=40):
@@ -119,7 +178,7 @@ def _best_sentence_quote(passage: RetrievedPassage, reference: str) -> str:
         if score > best_score:
             best_score = score
             best_sentence = sentence
-    return _limit_quote(best_sentence or body or passage.text)
+    return _limit_quote(best_sentence or body or full_text)
 
 
 def _find_quote(
@@ -213,19 +272,34 @@ def build_target_from_record(
     claims = claims_supported or claims_all[:1]
     valid_time = ""
     if str(record.get("slice", "")).strip().lower() == "temporal_conflict":
+        ver_match = _VERSION_PATTERN.search(gold_answer)
         date_match = _DATE_PATTERN.search(gold_answer)
-        if date_match:
-            valid_time = date_match.group(0)
-        elif _VERSION_PATTERN.search(gold_answer):
-            valid_time = _VERSION_PATTERN.search(gold_answer).group(0)
-    return {
-        "answer": gold_answer,
-        "claims": claims,
-        "citations": citations,
-        "valid_time": valid_time,
-        "verdict": "supported",
-        "abstain_reason": "",
-    }
+        ver_str = ver_match.group(0) if ver_match else ""
+        date_str = date_match.group(0) if date_match else ""
+        if not (ver_str and date_str):
+            cited_markers = {str(c.get("doc_id", "")).upper() for c in citations}
+            for p in passages:
+                if cited_markers and p.marker.upper() not in cited_markers:
+                    continue
+                if not ver_str:
+                    m = _VERSION_PATTERN.search(p.text)
+                    if m:
+                        ver_str = m.group(0)
+                if not date_str:
+                    m = _DATE_PATTERN.search(p.text)
+                    if m:
+                        date_str = m.group(0)
+        valid_time = format_valid_time(ver_str, date_str)
+    return order_target_keys(
+        {
+            "answer": gold_answer,
+            "claims": claims,
+            "citations": citations,
+            "valid_time": valid_time,
+            "verdict": "supported",
+            "abstain_reason": "",
+        }
+    )
 
 
 def load_corpus_docs(path: Path) -> List[Dict[str, Any]]:
@@ -247,6 +321,8 @@ def _passage_from_doc_section(
     text = str(sections.get(section) or "").strip()
     if not text:
         return None
+    if not text.startswith("[Fakultas:"):
+        text = f"{format_doc_chunk_header(doc, section)} {text}"
     return RetrievedPassage(
         marker=marker,
         chunk_id=f"{doc.get('doc_id')}__{section}__oracle",
@@ -354,21 +430,23 @@ def build_training_example(
     max_chars_per_passage: int = DEFAULT_MAX_CHARS_PER_PASSAGE,
     extra_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Susun satu baris training dengan format chat yang sama dengan B4."""
+    """Susun satu baris training dengan format chat yang sama dengan B4 (sort_keys=False)."""
     query = str(record.get("query", "")).strip()
+    ordered_target = order_target_keys(target)
     context = build_context(passages, max_chars_per_passage=max_chars_per_passage)
     messages = build_messages(B5_PROMPT_ID, query, context=context)
     messages.append(
         {
             "role": "assistant",
-            "content": json.dumps(target, ensure_ascii=False, sort_keys=True),
+            "content": json.dumps(ordered_target, ensure_ascii=False, sort_keys=False),
         }
     )
-    metadata = {
+    metadata: Dict[str, Any] = {
         "query_id": record.get("query_id"),
         "slice": record.get("slice"),
         "answerability": record.get("answerability"),
         "source": source,
+        "doc_ids": [p.doc_id for p in passages],
         "passages": [p.as_dict() for p in passages],
         "context_sha256": hashlib.sha256(context.encode("utf-8")).hexdigest(),
     }
@@ -377,7 +455,7 @@ def build_training_example(
     return {
         "id": f"{source}__{record.get('query_id', 'unknown')}",
         "messages": messages,
-        "target": target,
+        "target": ordered_target,
         "metadata": metadata,
     }
 
@@ -385,8 +463,12 @@ def build_training_example(
 def validate_target(
     target: Dict[str, Any],
     passages: Optional[Sequence[RetrievedPassage]] = None,
+    *,
+    max_quote_chars: int = MAX_QUOTE_CHARS,
+    max_chars_per_passage: int = 0,
+    max_answer_words: int = 0,
 ) -> List[str]:
-    """Validasi kontrak target B5; sitasi boleh memakai penanda S1/S2."""
+    """Validasi kontrak target B5; sitasi memakai penanda S1/S2 dan kutipan verbatim."""
     errors: List[str] = []
     if not isinstance(target, dict):
         return ["target bukan objek"]
@@ -402,6 +484,8 @@ def validate_target(
         errors.append("answer dan abstain_reason kosong")
     if answer and abstain_reason:
         errors.append("answer dan abstain_reason tidak boleh sama-sama terisi")
+    if max_answer_words > 0 and answer and len(answer.split()) > max_answer_words:
+        errors.append(f"answer terlalu panjang ({len(answer.split())} > {max_answer_words} kata)")
 
     if not isinstance(citations, list):
         errors.append("citations bukan array")
@@ -428,8 +512,13 @@ def validate_target(
             errors.append(f"citations[{index}].doc_id bukan penanda S<n>: {marker!r}")
         if not quote:
             errors.append(f"citations[{index}] quote kosong")
+        if max_quote_chars > 0 and len(quote) > max_quote_chars:
+            errors.append(f"citations[{index}] quote melebihi {max_quote_chars} karakter ({len(quote)})")
         if passages and marker in marker_to_passage:
-            if not _contains_normalized(marker_to_passage[marker].text, quote):
+            passage_text = marker_to_passage[marker].text
+            if max_chars_per_passage > 0:
+                passage_text = passage_text[:max_chars_per_passage]
+            if not _contains_normalized(passage_text, quote):
                 errors.append(f"citations[{index}] quote tidak verbatim pada {marker}")
         elif passages and marker not in marker_to_passage:
             errors.append(f"citations[{index}] menunjuk penanda tak dikenal: {marker}")
@@ -440,18 +529,36 @@ def validate_messages(
     messages: Sequence[Dict[str, str]],
     target: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
+    """Validasi struktur percakapan (3 turn polos atau multi-turn few-shot B2-B5)."""
     errors: List[str] = []
     roles = [str(message.get("role", "")) for message in messages]
-    if roles != ["system", "user", "assistant"]:
-        errors.append(f"roles harus [system, user, assistant], ditemukan {roles}")
-    if len(messages) >= 3:
+    valid_roles = (
+        len(roles) >= 3
+        and len(roles) % 2 == 1
+        and roles[0] == "system"
+        and all(
+            role == ("user" if idx % 2 == 1 else "assistant")
+            for idx, role in enumerate(roles[1:], start=1)
+        )
+    )
+    if not valid_roles:
+        errors.append(
+            f"roles harus [system, (user, assistant)+], ditemukan {roles}"
+        )
+    if len(messages) >= 3 and roles[-1] == "assistant":
         try:
-            assistant_target = json.loads(str(messages[2].get("content", "")))
+            assistant_target = json.loads(str(messages[-1].get("content", "")))
         except json.JSONDecodeError as exc:
             errors.append(f"assistant content bukan JSON: {exc}")
             assistant_target = None
         if assistant_target is not None:
             errors.extend(validate_target(assistant_target))
+            if set(CONTRACT_KEY_ORDER).issubset(assistant_target.keys()):
+                actual_order = [k for k in assistant_target.keys() if k in CONTRACT_KEY_ORDER]
+                if tuple(actual_order) != CONTRACT_KEY_ORDER:
+                    errors.append(
+                        f"urutan kunci JSON bukan kontrak standar: {actual_order}"
+                    )
     if target is not None:
         errors.extend(validate_target(target))
     return errors
@@ -511,11 +618,66 @@ def assert_no_leakage(
     offenders = []
     for row in train_rows:
         metadata = row.get("metadata") or {}
-        for passage in metadata.get("passages") or []:
-            if str(passage.get("doc_id")) in excluded_doc_ids:
-                offenders.append((row.get("id"), passage.get("doc_id")))
+        seen_docs = {
+            str(passage.get("doc_id"))
+            for passage in (metadata.get("passages") or [])
+            if passage.get("doc_id")
+        }
+        seen_docs.update(str(d) for d in (metadata.get("doc_ids") or []) if d)
+        for doc_id in sorted(seen_docs & excluded_doc_ids):
+            offenders.append((row.get("id"), doc_id))
     if offenders:
         sample = ", ".join(f"{rid}:{doc_id}" for rid, doc_id in offenders[:5])
         raise ValueError(
             f"Leakage {source}: {len(offenders)} row memakai dokumen dev/test ({sample})."
+        )
+
+
+def find_ood_faculty_hits(
+    rows: Sequence[Dict[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+    ood_faculties: Iterable[str] = DEFAULT_OOD_FACULTIES,
+) -> List[Dict[str, Any]]:
+    """Cari baris training yang memuat dokumen dari fakultas OOD (A4)."""
+    ood_set = {str(f).strip().upper() for f in ood_faculties if str(f).strip()}
+    hits: List[Dict[str, Any]] = []
+    for row in rows:
+        metadata = row.get("metadata") or {}
+        doc_ids = {
+            str(p.get("doc_id"))
+            for p in (metadata.get("passages") or [])
+            if p.get("doc_id")
+        }
+        doc_ids.update(str(d) for d in (metadata.get("doc_ids") or []) if d)
+        offending: List[Tuple[str, str]] = []
+        for doc_id in sorted(doc_ids):
+            doc = corpus.get(doc_id)
+            fak = str((doc or {}).get("kode_fakultas") or "").strip().upper()
+            if fak in ood_set:
+                offending.append((doc_id, fak))
+        if offending:
+            hits.append(
+                {
+                    "id": row.get("id"),
+                    "docs": [{"doc_id": d, "kode_fakultas": f} for d, f in offending],
+                }
+            )
+    return hits
+
+
+def assert_no_ood_faculties(
+    train_rows: Sequence[Dict[str, Any]],
+    corpus: Mapping[str, Mapping[str, Any]],
+    ood_faculties: Iterable[str] = DEFAULT_OOD_FACULTIES,
+    source: str = "train",
+) -> None:
+    """Pastikan baris training tidak memuat dokumen dari fakultas OOD (FEB/FH/FMIPA)."""
+    hits = find_ood_faculty_hits(train_rows, corpus, ood_faculties=ood_faculties)
+    if hits:
+        sample = ", ".join(
+            f"{h['id']}:{h['docs'][0]['doc_id']}({h['docs'][0]['kode_fakultas']})"
+            for h in hits[:5]
+        )
+        raise ValueError(
+            f"OOD leakage {source}: {len(hits)} row memuat fakultas OOD ({sample})."
         )

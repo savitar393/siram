@@ -1,0 +1,38 @@
+# Seri C2 (uji cakupan modul): r=8/a=16, all-linear, dropout=0.05, 2 epoch, lr=1e-4, BF16.
+
+base_model: Qwen/Qwen3-1.7B
+model_revision: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+data_dir: data/b5_v4
+train_files:
+  - train_core_strict.jsonl
+  - train_synthetic.jsonl
+dev_file: dev_core.jsonl
+output_dir: adapters/b5_v4/c2
+
+seeds: [42, 43, 44]
+
+max_seq_length: 9216
+per_device_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2
+max_steps: 0
+loss_chunk_size: 0
+learning_rate: 0.0001
+warmup_ratio: 0.03
+weight_decay: 0.01
+max_grad_norm: 0.3
+logging_steps: 5
+early_stopping_patience: 1
+gradient_checkpointing: true
+optimizer: adamw_torch_fused
+
+lora:
+  r: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules: all-linear
+  bias: none
+
+quantization:
+  load_in_4bit: false
+  compute_dtype: bf16

@@ -632,3 +632,116 @@ class Phase53NotebookTest(unittest.TestCase):
 
         parser.parse_args(shlex.split("judge-claims --results-dir /r --configs b4 --device cuda"))
         parser.parse_args(shlex.split("eval-answer --results-dir /r --benchmark-dir /b --configs b4 --output-dir /r/report"))
+
+
+# --------------------------------------------------------------------------------------
+# Notebook 06: Fase 6 (B5 LoRA BF16 v4, Screening Seri C0..C7, Ablation A4 ID vs OOD)
+# --------------------------------------------------------------------------------------
+NOTEBOOK_06 = ROOT / "notebooks" / "colab" / "06_Phase6_B5_LoRA_A4.ipynb"
+
+
+class Phase6NotebookTest(unittest.TestCase):
+    def test_valid_and_parses_and_has_no_stored_outputs(self) -> None:
+        data = json.loads(NOTEBOOK_06.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+        self.assertGreaterEqual(len(code_cells), 12)
+        for index, cell in enumerate(code_cells):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_pins_and_frozen_b4_defaults_match_the_code(self) -> None:
+        from siram.config import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL, GENERATOR_MODEL_PROFILES
+        from siram.generation.config import DEFAULT_NUM_CTX, AdaptiveConfig
+
+        source = code_of(NOTEBOOK_06)
+        profile = GENERATOR_MODEL_PROFILES["Qwen/Qwen3-1.7B"]
+        adaptive = AdaptiveConfig()
+        self.assertIn(f"MODEL_REV                 = '{profile['revision']}'", source)
+        self.assertIn(f"SERVED                    = '{profile['served_name']}'", source)
+        self.assertIn("VLLM_VERSION_PIN          = '0.35.0'", source)
+        self.assertIn(f"MAX_MODEL_LEN             = {DEFAULT_NUM_CTX}", source)
+        self.assertIn("MAX_SEQ_LENGTH            = 9216", source)
+        self.assertIn(f"EMBEDDING_MODEL = '{DEFAULT_EMBEDDING_MODEL}'", source)
+        self.assertIn(f"RERANKER_MODEL  = '{DEFAULT_RERANKER_MODEL}'", source)
+        self.assertIn("EXPECTED_B1_PROMPT_TOKENS = 1486", source)
+        self.assertIn(f"FROZEN_PLANNER         = '{adaptive.planner}'", source)
+        self.assertIn(f"FROZEN_SUF_THRESHOLD   = {adaptive.sufficiency_threshold}", source)
+        self.assertIn(f"FROZEN_NLI_THRESHOLD   = {adaptive.nli_threshold}", source)
+        self.assertIn(f"FROZEN_MAX_RETRIES     = {adaptive.max_retrieval_retries}", source)
+        self.assertIn(f"FROZEN_CHECK_ATTR      = {adaptive.check_attribution}", source)
+
+    def test_uses_github_and_pinned_hf_artifacts_without_repo_zip(self) -> None:
+        source = code_of(NOTEBOOK_06)
+        for needle in (
+            "https://github.com/savitar393/siram.git",
+            "ratama/siram-v1-1-artifacts",
+            "af07362b971d31810c8f75bc1e198de7c78ad027",
+            "colab_bootstrap",
+            "download_hf_artifacts",
+            "ensure_qdrant_running",
+            "rebuild_and_verify_chunks",
+            "git_provenance",
+        ):
+            self.assertIn(needle, source)
+        self.assertNotIn("siram_repo.zip", source)
+
+    def test_every_seri_c_ood_a4_and_dev_only_guard_is_present(self) -> None:
+        source = code_of(NOTEBOOK_06)
+        for needle in (
+            "DEV_SPLIT              = 'dev'",
+            "SERI_C = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']",
+            "FINAL_SEEDS = [42, 43, 44]",
+            "VRAM_GB >= 20",
+            "is_bf16_supported",
+            "prepare_data.py",
+            "--strict-context",
+            "make_synthetic.py",
+            "--use-retriever",
+            "--nli-gate",
+            "audit_leakage.py",
+            "--strict",
+            "scripts/b5/train.py",
+            "--enable-lora",
+            "--max-lora-rank",
+            "--lora-modules",
+            "--no-attribution-check",
+            "paired_bootstrap_ci",
+            "judge-claims",
+            "eval-answer",
+            "A4_GAIN",
+            "A4_OVERFIT",
+            "A4_RESOURCE",
+            "A4_ID_VS_OOD",
+            "b6_parent_recommendation",
+            "g8_winner_frozen_and_hashed",
+            "phase6_b5_summary.json",
+        ):
+            self.assertIn(needle, source)
+        self.assertNotRegex(source, r"--split\s+test")
+        self.assertNotRegex(source.lower(), r"(api[_-]?key|token|password)\s*=\s*['\"][^'\"]{8,}")
+        self.assertNotIn("hf_", source.split("MODEL_REV")[0])
+
+    def test_phase6_commands_are_accepted_by_the_real_cli_parser(self) -> None:
+        from siram.cli import build_parser
+
+        parser = build_parser()
+        args = parser.parse_args(
+            shlex.split(
+                "generate --config b5 --runs 1 --seed 43 --model b5_c3_s43 "
+                "--backend openai --api-base http://localhost:8000/v1 --split dev --strategy section_aware "
+                "--qdrant-url http://localhost:6333 --processed-dir /p --benchmark-dir /b "
+                "--embedding-model intfloat/multilingual-e5-small --reranker-model BAAI/bge-reranker-v2-m3 "
+                "--planner none --adaptive-max-retries 1 --adaptive-sufficiency-threshold 0.95 "
+                "--verifier nli --nli-threshold 0.5 --nli-device cuda --no-attribution-check "
+                "--num-ctx 12288 --num-predict 1024 --tokenizer Qwen/Qwen3-1.7B --tokenizer-download "
+                "--strict-context --no-progress --resume --results-dir /r"
+            )
+        )
+        self.assertEqual(args.config, "b5")
+        self.assertEqual((args.runs, args.seed, args.model), (1, 43, "b5_c3_s43"))
+        self.assertTrue(args.no_attribution_check)
+        parser.parse_args(shlex.split("judge-claims --results-dir /r --configs b5 --device cuda"))
+        parser.parse_args(shlex.split("eval-answer --results-dir /r --benchmark-dir /b --configs b5 --output-dir /r/report"))
