@@ -334,3 +334,148 @@ class Phase52NotebookTest(unittest.TestCase):
         self.assertTrue(args.probe_retrieval)
         self.assertEqual(args.planner, "entity")
         self.assertEqual(args.adaptive_max_retries, 1)
+
+    def test_uses_github_and_pinned_hf_artifacts_without_repo_zip(self) -> None:
+        source = code_of(NOTEBOOK_04)
+        for needle in (
+            "https://github.com/savitar393/siram.git",
+            "ratama/siram-v1-1-artifacts",
+            "af07362b971d31810c8f75bc1e198de7c78ad027",
+            "colab_bootstrap",
+            "download_hf_artifacts",
+            "ensure_qdrant_running",
+            "rebuild_and_verify_chunks",
+            "git_provenance",
+        ):
+            self.assertIn(needle, source)
+        self.assertNotIn("siram_repo.zip", source)
+
+
+class ColabBootstrapTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        import sys
+
+        scripts_dir = str(ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import colab_bootstrap
+
+        cls.mod = colab_bootstrap
+
+    def test_resolve_workspace_paths_uses_git_benchmark_and_custom_outputs(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = self.mod.resolve_workspace_paths(
+                repo_dir=root / "siram",
+                work_dir=root / "work",
+                output_drive_dir=root / "my_drive" / "outputs",
+            )
+            self.assertEqual(paths["bench"], root / "siram" / "data" / "benchmark_v1_1")
+            self.assertEqual(paths["freeze"], root / "siram" / "data" / "phase1" / "phase1_freeze.json")
+            self.assertEqual(paths["manifests"], root / "my_drive" / "outputs" / "manifests")
+            self.assertTrue(paths["manifests"].is_dir())
+            self.assertTrue(paths["results"].is_dir())
+
+            fallback = self.mod.resolve_workspace_paths(
+                repo_dir=root / "siram",
+                work_dir=root / "work2",
+                output_drive_dir=None,
+            )
+            self.assertEqual(fallback["outputs"], root / "work2" / "outputs")
+
+    def test_download_hf_artifacts_verifies_sha_and_skips_when_cached(self) -> None:
+        import hashlib
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / "remote"
+            (remote / "processed_v1_1").mkdir(parents=True)
+            corpus_bytes = b'{"doc_id":"d1"}\n'
+            (remote / "processed_v1_1" / "corpus_structured.jsonl").write_bytes(corpus_bytes)
+            (remote / "processed_v1_1" / "source_register.json").write_text("[]\n", encoding="utf-8")
+            (remote / "processed_v1_1" / "ingestion_stats.json").write_text("{}\n", encoding="utf-8")
+            (remote / "qdrant_snapshot_v1_1.tar.gz").write_bytes(b"fake-tar")
+
+            freeze_path = root / "phase1_freeze.json"
+            freeze_path.write_text(
+                json.dumps({"corpus_file_sha256": hashlib.sha256(corpus_bytes).hexdigest()}),
+                encoding="utf-8",
+            )
+
+            calls = []
+
+            def fake_downloader(repo_id: str, filename: str, revision: str) -> str:
+                calls.append((repo_id, filename, revision))
+                return str(remote / filename)
+
+            info1 = self.mod.download_hf_artifacts(
+                proc_dir=root / "proc",
+                snapshot_path=root / "work" / "qdrant_snapshot_v1_1.tar.gz",
+                freeze_path=freeze_path,
+                repo_id="ratama/siram-v1-1-artifacts",
+                revision="deadbeef",
+                downloader=fake_downloader,
+            )
+            self.assertEqual(len(calls), 4)
+            self.assertTrue(info1["snapshot_ready"])
+            self.assertEqual(len(info1["downloaded"]), 4)
+
+            info2 = self.mod.download_hf_artifacts(
+                proc_dir=root / "proc",
+                snapshot_path=root / "work" / "qdrant_snapshot_v1_1.tar.gz",
+                freeze_path=freeze_path,
+                repo_id="ratama/siram-v1-1-artifacts",
+                revision="deadbeef",
+                downloader=fake_downloader,
+            )
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(info2["downloaded"], [])
+
+    def test_download_hf_artifacts_rejects_corrupted_corpus_sha(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            remote = root / "remote"
+            (remote / "processed_v1_1").mkdir(parents=True)
+            (remote / "processed_v1_1" / "corpus_structured.jsonl").write_bytes(b"corrupted\n")
+            (remote / "processed_v1_1" / "source_register.json").write_text("[]\n", encoding="utf-8")
+            (remote / "processed_v1_1" / "ingestion_stats.json").write_text("{}\n", encoding="utf-8")
+            freeze_path = root / "phase1_freeze.json"
+            freeze_path.write_text(json.dumps({"corpus_file_sha256": "0" * 64}), encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                self.mod.download_hf_artifacts(
+                    proc_dir=root / "proc",
+                    snapshot_path=root / "snap.tar.gz",
+                    freeze_path=freeze_path,
+                    include_snapshot=False,
+                    downloader=lambda _r, filename, _rev: str(remote / filename),
+                )
+
+    def test_safe_extract_tar_blocks_path_traversal(self) -> None:
+        import io
+        import tarfile
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "bad.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                ti = tarfile.TarInfo("../escape.txt")
+                payload = b"bad"
+                ti.size = len(payload)
+                tf.addfile(ti, io.BytesIO(payload))
+            with self.assertRaises(ValueError):
+                self.mod._safe_extract_tar(archive, root / "out")
+
+    def test_git_provenance_reads_current_repo(self) -> None:
+        if not (ROOT / ".git").exists():
+            self.skipTest(".git tidak tersedia")
+        prov = self.mod.git_provenance(ROOT)
+        self.assertGreaterEqual(len(prov["git_commit"]), 12)
+        self.assertTrue(bool(prov["git_branch"]))
