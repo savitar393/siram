@@ -1,6 +1,6 @@
 # AGENTS.md: aturan operasional untuk agen di repo SIRAM
 
-Konteks lengkap ada di `../HANDOFF_KONTEKS_UNTUK_AGEN.md` (di luar repo; baca lebih dulu) dan rencana induk di `../DESAIN_EKSPERIMEN_COLAB_PRO.md`. Berkas ini hanya ringkasan aturan yang tidak boleh dilanggar.
+**Mulai dari `docs/PANDUAN_LANJUT_FASE5_DST.md`** (panduan serah-terima Fase 5.2b sampai 9). Konteks sebelumnya: `docs/HANDOFF_KONTEKS_UNTUK_AGEN.md`; rencana induk: `docs/DESAIN_EKSPERIMEN_COLAB_PRO.md`; temuan cacat v1: `docs/AUDIT_LENGKAP_PROJEK_SIRAM.md`. Berkas ini hanya ringkasan aturan yang tidak boleh dilanggar.
 
 Katalog masalah dan solusi yang sudah dikerjakan (beserta bukti dan klaim lama yang keliru): `docs/masalah_dan_solusi.md`.
 
@@ -18,12 +18,12 @@ Katalog masalah dan solusi yang sudah dikerjakan (beserta bukti dan klaim lama y
 
 ## Perintah umum
 ```bash
-.venv/bin/python -m unittest discover -s tests        # 354 tes, 2 dilewati; pytest tidak terpasang
+.venv/bin/python -m unittest discover -s tests        # 433 tes, 2 dilewati; pytest tidak terpasang
 ruff check src tests scripts                           # ruff sistem
 .venv/bin/python scripts/build_prompt_registry.py --check
 .venv/bin/python scripts/build_fewshot_v1.py --check
 .venv/bin/python scripts/build_taxonomy.py --check
-.venv/bin/python scripts/pack_colab_inputs.py --zip-only --output ../colab_update --force   # paket kode + notebook untuk Drive
+.venv/bin/python scripts/pack_colab_inputs.py --zip-only --output ../colab_update_p5 --force   # paket kode + notebook untuk Drive
 ```
 Selalu pakai path absolut (direktori kerja shell bisa berpindah antara `projek/` dan `projek/siram/`). Di zsh, kutip glob.
 
@@ -32,7 +32,7 @@ Selalu pakai path absolut (direktori kerja shell bisa berpindah antara `projek/`
 - Setiap item hasil mencatat pengaman: `context_overflow_risk`, `output_truncated`, `prompt_truncated`, `json_unenforced`; manifest menghitungnya (`n_*`). Run resmi harus 0 untuk semuanya; gunakan `--strict-context` dan tokenizer eksak.
 - Metrik: `eval/ir_metrics.py` (retrieval; unanswerable tidak dinilai) dan `eval/answer_metrics.py` (blok `headline`). Nilai `None` berarti tidak ada data, bukan 0.
 - Tes harus tetap lulus; tambahkan tes bersama setiap perubahan perilaku. Tes yang membutuhkan data lokal harus `skipUnless` bila data tidak ada.
-- Dokumentasikan keputusan dan hasil di `../DESAIN_EKSPERIMEN_COLAB_PRO.md` §9.11 (bagian status berikutnya: Q, R, ...).
+- Dokumentasikan keputusan dan hasil di `docs/DESAIN_EKSPERIMEN_COLAB_PRO.md` §9.11 (bagian status berikutnya: Q, R, ...).
 
 ## Status singkat
-Fase 1 sampai 4 selesai (Fase 4 ditutup 2026-12-20; hasil dan pengecualian di desain §9.11 Q). **Berikutnya Fase 5**: 5.1 verifier NLI + `Unsupported_Claim_Rate` + batas panjang kutipan, 5.2 planner/kecukupan/retry B4. Rincian di `../HANDOFF_KONTEKS_UNTUK_AGEN.md` §9.
+Fase 1 sampai 4 selesai (desain §9.11 Q). **Fase 5.1 selesai** (verifier NLI + penilai klaim; hasil Colab dan validasi di §9.11 S1/S1b). **Fase 5.2 selesai lokal** (planner entitas, kecukupan terkalibrasi, retry 1×, atribusi MK/prodi, probe kalibrasi; §9.11 S2); berikutnya notebook `04_Phase5_2_Adaptive_Calibration.ipynb` di Colab (retrieval saja), lalu 5.3 (B4 end-to-end, A3, A6). Rincian dan langkah berikutnya di `docs/PANDUAN_LANJUT_FASE5_DST.md`.

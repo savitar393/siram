@@ -146,6 +146,7 @@ def _write_markdown(report: Dict[str, Any], path: Path) -> Path:
         ("headline.Temporal_Accuracy_Lenient", "Temporal accuracy (lenient)"),
         ("headline.Temporal_ValidTime_Accuracy", "Temporal: field valid_time"),
         ("headline.Unsupported_Claim_Rate", "Unsupported claim rate (penilai independen)"),
+        ("headline.Unsupported_Answer_Sentence_Rate", "Unsupported answer-sentence rate (penilai independen)"),
         ("id_vs_ood.id.Answerable_Token_F1", "Answerable F1 - ID"),
         ("id_vs_ood.ood.Answerable_Token_F1", "Answerable F1 - OOD (FEB/FH/FMIPA)"),
         # Diagnostik lama: token_f1 semua item memberi nilai pada halusinasi unanswerable.

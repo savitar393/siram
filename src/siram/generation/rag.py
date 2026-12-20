@@ -62,8 +62,10 @@ class RetrievedPassage:
     # yang cocok sehingga jejak retrieval tidak hilang.
     parent_id: str = ""
     context_expanded: bool = False
+    # Probabilitas reranker (0..1) bila mode rerank; dipakai skor kecukupan bukti B4.
+    rerank_prob: Optional[float] = None
 
-    def as_dict(self) -> Dict[str, Any]:
+    def as_dict(self, include_text: bool = False) -> Dict[str, Any]:
         data: Dict[str, Any] = {
             "marker": self.marker,
             "chunk_id": self.chunk_id,
@@ -75,9 +77,15 @@ class RetrievedPassage:
             "score": round(float(self.score), 4),
             "rank": self.rank,
         }
+        if self.rerank_prob is not None:
+            data["rerank_prob"] = round(float(self.rerank_prob), 4)
         if self.context_expanded:
             data["parent_id"] = self.parent_id
             data["context_expanded"] = True
+        if include_text:
+            # Teks persis yang dilihat model (sudah dipangkas ke batas karakter); dibutuhkan
+            # penilai klaim independen (judge-claims) yang berjalan terpisah dari generasi.
+            data["text"] = self.text
         return data
 
     @property
@@ -106,6 +114,8 @@ class RagRetriever:
         # P4: ekspansi parent hanya bermakna untuk hierarchical (child kecil, parent berisi konteks).
         self.expand_parent: bool = retrieval_expands_parent(config.retrieval)
         self._build()
+        # 5.2: leksikon entitas (nama MK, kode MK) untuk planner B4; kosong bila korpus terstruktur tidak ada.
+        self.entity_lexicon = self._load_entity_lexicon()
 
     # ------------------------------------------------------------------ build
     def _build(self) -> None:
@@ -194,6 +204,15 @@ class RagRetriever:
         )
         return hits_to_passages(hits, retrieval, k)
 
+    def _load_entity_lexicon(self):
+        from siram.generation.entities import EntityLexicon, load_lexicon
+
+        path = Path(self.generation_config.processed_dir) / "corpus_structured.jsonl"
+        try:
+            return load_lexicon(str(path))
+        except Exception:  # noqa: BLE001 - leksikon opsional; planner jatuh ke query asli
+            return EntityLexicon()
+
     def close(self) -> None:
         if self._api is not None and getattr(self._api, "dense", None) is not None:
             try:
@@ -243,6 +262,7 @@ def hits_to_passages(hits: Sequence[Dict[str, Any]], retrieval: RetrievalConfig,
                 text=text,
                 parent_id=parent_id if expanded else "",
                 context_expanded=expanded,
+                rerank_prob=(float(hit["rerank_prob"]) if hit.get("rerank_prob") is not None else None),
             )
         )
         if len(passages) >= k:

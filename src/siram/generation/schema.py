@@ -190,8 +190,23 @@ def parse_model_output(
     return output, errors, {"json_found": True, "warnings": warnings, "raw_object": obj}
 
 
-def repair_instruction(errors: Sequence[str], citation_problems: Sequence[str] = ()) -> str:
-    """Pesan perbaikan yang dikirim ke model sekali bila output tidak valid atau sitasinya bermasalah."""
+TRUNCATION_REPAIR_NOTE = (
+    "Output sebelumnya TERPOTONG karena terlalu panjang (model menyalin passage terlalu banyak). "
+    "Ringkas: answer maksimal sekitar 100 kata, claims maksimal 4, citations maksimal 3, dan setiap "
+    "quote maksimal 200 karakter berupa potongan pendek VERBATIM (bukan seluruh passage atau tabel). "
+)
+
+
+def repair_instruction(
+    errors: Sequence[str],
+    citation_problems: Sequence[str] = (),
+    truncated: bool = False,
+) -> str:
+    """Pesan perbaikan yang dikirim ke model sekali bila output tidak valid atau sitasinya bermasalah.
+
+    ``truncated=True`` (panggilan pertama berhenti karena ``finish_reason=length``) menambah perintah
+    meringkas. Parser sengaja TIDAK menyelamatkan JSON terpotong (lihat :func:`extract_json_object`).
+    """
     detail = "; ".join(errors) if errors else ("format JSON sesuai kontrak" if citation_problems else "format JSON tidak sesuai")
     if citation_problems:
         citation_note = (
@@ -201,9 +216,11 @@ def repair_instruction(errors: Sequence[str], citation_problems: Sequence[str] =
         )
     else:
         citation_note = ""
+    truncation_note = TRUNCATION_REPAIR_NOTE if truncated else ""
     return (
         "Output sebelumnya tidak memenuhi kontrak. "
         f"Masalah: {detail}. "
+        f"{truncation_note}"
         f"{citation_note}"
         "Kirim ulang HANYA satu objek JSON dengan field: "
         "answer (string), claims (array string), citations (array objek {doc_id, section, quote}), "

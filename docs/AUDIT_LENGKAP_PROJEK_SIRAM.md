@@ -2,14 +2,14 @@
 
 > **Proyek:** SIRAM (*Sistem Informasi Rencana Akademik Mahasiswa*) — Chatbot RAG Berbasis Data RPS Universitas Sebelas Maret (UNS)  
 > **Kelompok 4 — FATISDA UNS (2026):** Satria Manggala Putra P (`L0224024`), Dien Akmalin Rizqi A (`L0224028`), Fatih Dzaki Nabhani (`L0224042`), Rafah Taqy Arrahman (`L0224047`)  
-> **Sumber yang Diaudit:** Folder lokal [`/media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek), repositori Git/GitHub [`savitar393/siram`](https://github.com/savitar393/siram) (branch `main`, `feat/b3`, `feat/b5-b6`, PR #1 & #2), Google Drive (`1C6hO6k6vRKArpPhtRO_qidKk6patIzFb`, **tidak termasuk** folder `siram_part2` sesuai arahan), seluruh log chat OpenCode/OpenChamber proyek `projek-nlp` (17 sesi), dan spesifikasi dosen [`NLP_IR.pdf`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/NLP_IR.pdf).  
-> **Dokumen Pendamping:** Desain eksperimen perbaikan siap jalan untuk Google Colab Pro tersedia di [`DESAIN_EKSPERIMEN_COLAB_PRO.md`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/DESAIN_EKSPERIMEN_COLAB_PRO.md).
+> **Sumber yang Diaudit:** Folder lokal [`<folder projek>`](file://<folder projek>), repositori Git/GitHub [`savitar393/siram`](https://github.com/savitar393/siram) (branch `main`, `feat/b3`, `feat/b5-b6`, PR #1 & #2), Google Drive (`1C6hO6k6vRKArpPhtRO_qidKk6patIzFb`, **tidak termasuk** folder `siram_part2` sesuai arahan), seluruh log chat OpenCode/OpenChamber proyek `projek-nlp` (17 sesi), dan spesifikasi dosen [`NLP_IR.pdf`](file://<folder projek>/NLP_IR.pdf).  
+> **Dokumen Pendamping:** Desain eksperimen perbaikan siap jalan untuk Google Colab Pro tersedia di [`DESAIN_EKSPERIMEN_COLAB_PRO.md`](file://<folder projek>/DESAIN_EKSPERIMEN_COLAB_PRO.md).
 
 ---
 
 ## Ringkasan Eksekutif
 
-Proyek **SIRAM** sudah memiliki fondasi rekayasa yang kuat pada tahap pengumpulan korpus (6.313 PDF RPS dari 11 fakultas UNS → 6.291 dokumen terstruktur), pembuatan 4 strategi chunking dan embedding (`intfloat/multilingual-e5-small`), serta benchmark 100 pertanyaan yang terkunci dengan 304 qrels dan 2 anotator manusia. **Namun, secara ilmiah dan eksperimental, proyek ini masih jauh dari siap untuk pelaporan maupun pengujian final terhadap [`NLP_IR.pdf`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/NLP_IR.pdf).**
+Proyek **SIRAM** sudah memiliki fondasi rekayasa yang kuat pada tahap pengumpulan korpus (6.313 PDF RPS dari 11 fakultas UNS → 6.291 dokumen terstruktur), pembuatan 4 strategi chunking dan embedding (`intfloat/multilingual-e5-small`), serta benchmark 100 pertanyaan yang terkunci dengan 304 qrels dan 2 anotator manusia. **Namun, secara ilmiah dan eksperimental, proyek ini masih jauh dari siap untuk pelaporan maupun pengujian final terhadap [`NLP_IR.pdf`](file://<folder projek>/NLP_IR.pdf).**
 
 ### 13 Temuan Kritis (*Showstoppers*; #11–#13 ditambahkan pada Putaran 2)
 
@@ -51,10 +51,10 @@ Berdasarkan dokumen Google Drive [`A_ProjectFinal_Kelompok4_Laporan`](https://dr
 
 | Lokasi / Sumber | Isi Utama | Status Sinkronisasi / Catatan |
 |---|---|---|
-| [`projek/`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek) | `NLP_IR.pdf`, `README.md`, `rps_scraper/`, `data/dataset/` (6.313 PDF), `b5_colab/`, `chat/`, `docs/`, `siram/` | Workspace utama lokal. `rps_scraper/` lokal men-scrape 3.445 PDF (4 fakultas); korpus penuh 6.313 PDF (11 fakultas) ada di `projek/data/dataset/` dan Drive. |
-| [`projek/siram/`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram) | Kode sumber utama (`src/siram/`), CLI, unit tests, `configs/b5/`, `scripts/`, `docs/`, `data/`, `adapters/`, `results/`, `qdrant_data/`, `SIRAM.ipynb` | Branch aktif **`feat/b5-b6`** (`HEAD 90ca6d2`), sinkron dengan `origin/feat/b5-b6`. |
+| [`projek/`](file://<folder projek>) | `NLP_IR.pdf`, `README.md`, `rps_scraper/`, `data/dataset/` (6.313 PDF), `b5_colab/`, `chat/`, `docs/`, `siram/` | Workspace utama lokal. `rps_scraper/` lokal men-scrape 3.445 PDF (4 fakultas); korpus penuh 6.313 PDF (11 fakultas) ada di `projek/data/dataset/` dan Drive. |
+| [`projek/siram/`](file://<folder projek>/siram) | Kode sumber utama (`src/siram/`), CLI, unit tests, `configs/b5/`, `scripts/`, `docs/`, `data/`, `adapters/`, `results/`, `qdrant_data/`, `SIRAM.ipynb` | Branch aktif **`feat/b5-b6`** (`HEAD 90ca6d2`), sinkron dengan `origin/feat/b5-b6`. |
 | GitHub [`savitar393/siram`](https://github.com/savitar393/siram) | 3 branch: `main` (`06ece72`, B4), `feat/b3` (`393d348`, B3), `feat/b5-b6` (`90ca6d2`, B5 + perbaikan eval). 2 PR closed: **PR #1** (adjudikasi Q004/Q026 + hardening reprodusibilitas), **PR #2** (pipeline B5 + diagnosis dev). | Kedua PR ditutup tanpa merge ke `main`; seluruh kode terbaru hanya berada di `feat/b5-b6`. |
-| [`projek/b5_colab/`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/b5_colab) | `B5_Colab_Train.ipynb`, snapshot `siram_code/`, `data/b5` (v1) | **Snapshot usang v1 dan belum pernah dieksekusi** (`execution_count: null` di semua cell; `train.py`-nya belum punya chunked CE). Semua 6 adapter sebenarnya dilatih lokal di RTX 4050 6 GB. |
+| [`projek/b5_colab/`](file://<folder projek>/b5_colab) | `B5_Colab_Train.ipynb`, snapshot `siram_code/`, `data/b5` (v1) | **Snapshot usang v1 dan belum pernah dieksekusi** (`execution_count: null` di semua cell; `train.py`-nya belum punya chunked CE). Semua 6 adapter sebenarnya dilatih lokal di RTX 4050 6 GB. |
 | Google Drive (`1C6hO6k6vRKArpPhtRO_qidKk6patIzFb`) | `data/` (cermin `adapters/`, `data/b5{,_v2,_v3}`, `benchmark/`, `embeddings/`, `processed/`, `results/`), `dataset/`, `A_ProjectFinal_Kelompok4_Laporan`, `TOPIK RAG`, `SIRAM.ipynb`, `fajar`, `NLP_IR.pdf` | **Tidak ada hasil B0/B1/B2/B3 ataupun test di Drive.** Folder `siram_part2/` ada di Drive tetapi **dikecualikan** karena bukan eksperimen utama yang dipakai. |
 | Chat OpenCode (`projek-nlp`) | 17 sesi (`ses_e2af05b9` s.d. `ses_db898571`): scraping RPS → setup Docker/CUDA → breakdown `NLP_IR.pdf` → implementasi B0–B4 → adjudikasi Q004/Q026 → implementasi & debugging B5 v1/v2/v3 | Menjelaskan latar belakang keputusan teknis: tim beralih ke `fixed_large`, menunda eksekusi B0–B3 demi mengejar B4–B5, lalu terjebak di diagnosis B4/B5 dev di laptop RTX 4050 6 GB. |
 
@@ -62,12 +62,12 @@ Berdasarkan dokumen Google Drive [`A_ProjectFinal_Kelompok4_Laporan`](https://dr
 
 | Artefak | Lokasi | Volume / Jumlah | SHA-256 / Catatan Integritas |
 |---|---|---:|---|
-| PDF Mentah | [`projek/data/dataset/`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/data/dataset) | 6.313 PDF (11 fakultas) | Tidak memiliki `manifest.jsonl` sehingga `source_url` HTTP hilang. |
-| Korpus Terstruktur | [`data/processed/corpus_structured.jsonl`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/data/processed/corpus_structured.jsonl) | 6.291 dok (129 prodi) | `a5ae7b7e5cfd67f7ae65baf95a094ca0915f80243639aa31843e2fdfdb19df82` (konsisten di manifest). |
+| PDF Mentah | [`projek/data/dataset/`](file://<folder projek>/data/dataset) | 6.313 PDF (11 fakultas) | Tidak memiliki `manifest.jsonl` sehingga `source_url` HTTP hilang. |
+| Korpus Terstruktur | [`data/processed/corpus_structured.jsonl`](file://<folder projek>/siram/data/processed/corpus_structured.jsonl) | 6.291 dok (129 prodi) | `a5ae7b7e5cfd67f7ae65baf95a094ca0915f80243639aa31843e2fdfdb19df82` (konsisten di manifest). |
 | Chunks + Embeddings (`e5-small`, 384d) | `data/processed/chunks_*.jsonl` & `data/embeddings/` | `fixed_large`: 70.327 (94,8 MB)<br>`fixed_small`: 144.714 (195,1 MB)<br>`section_aware`: 93.565 (126,1 MB)<br>`hierarchical`: 200.391 (265,4 MB) | Semua 4 `.npz` cocok dengan SHA-256 chunks. **Namun hanya `fixed_large` yang memiliki manifest lengkap** (`model_revision`, `npz_sha256`, `chunk_texts_sha256`). |
-| Qdrant Vector DB | [`siram/qdrant_data/collections/`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/qdrant_data/collections) | **Hanya 1 koleksi:** `siram_fixed_large_e5small_384` (684 MB) | **MISMATCH:** [`index_manifest_qdrant.json`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/data/processed/index_manifest_qdrant.json) hanya mencatat `fixed_small` (144.714 pts), bukan `fixed_large`! |
-| Benchmark Terkunci | [`data/benchmark/split_manifest.json`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/data/benchmark/split_manifest.json) | 100 query (`16 train / 16 dev / 68 test`), 304 qrels (`72` rel=2, `68` rel=1, `164` rel=0), 61 log adjudikasi | Semua 6 SHA-256 valid di disk (`benchmark_test.jsonl`: `63c75917...`, `qrels.jsonl`: `af48e4a9...`). |
-| Adapter QLoRA B5 | [`siram/adapters/`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/adapters) | 6 adapter: `b5/seed_{42,43,44}`, `b5_smoke/seed_42`, `b5_v2/seed_42`, `b5_v3/seed_42` | Semua dilatih pada `Qwen/Qwen3-1.7B` (`rev 70d244cc...`, NF4, `r=8`, `alpha=16`, attn-only) di RTX 4050 6 GB. |
+| Qdrant Vector DB | [`siram/qdrant_data/collections/`](file://<folder projek>/siram/qdrant_data/collections) | **Hanya 1 koleksi:** `siram_fixed_large_e5small_384` (684 MB) | **MISMATCH:** [`index_manifest_qdrant.json`](file://<folder projek>/siram/data/processed/index_manifest_qdrant.json) hanya mencatat `fixed_small` (144.714 pts), bukan `fixed_large`! |
+| Benchmark Terkunci | [`data/benchmark/split_manifest.json`](file://<folder projek>/siram/data/benchmark/split_manifest.json) | 100 query (`16 train / 16 dev / 68 test`), 304 qrels (`72` rel=2, `68` rel=1, `164` rel=0), 61 log adjudikasi | Semua 6 SHA-256 valid di disk (`benchmark_test.jsonl`: `63c75917...`, `qrels.jsonl`: `af48e4a9...`). |
+| Adapter QLoRA B5 | [`siram/adapters/`](file://<folder projek>/siram/adapters) | 6 adapter: `b5/seed_{42,43,44}`, `b5_smoke/seed_42`, `b5_v2/seed_42`, `b5_v3/seed_42` | Semua dilatih pada `Qwen/Qwen3-1.7B` (`rev 70d244cc...`, NF4, `r=8`, `alpha=16`, attn-only) di RTX 4050 6 GB. |
 
 ---
 
@@ -75,7 +75,7 @@ Berdasarkan dokumen Google Drive [`A_ProjectFinal_Kelompok4_Laporan`](https://dr
 
 ### 2.1 Hasil Legacy A1 & A2 di `SIRAM.ipynb` (TIDAK VALID untuk Laporan Resmi)
 
-Satu-satunya hasil A1 dan A2 yang ada di repositori berada di output tersimpan [`SIRAM.ipynb`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/SIRAM.ipynb) (Cell 28 & 30), yang dijalankan pada **60 query sintetis** + **ChromaDB** + **`paraphrase-multilingual-MiniLM-L12-v2` (128 token)**:
+Satu-satunya hasil A1 dan A2 yang ada di repositori berada di output tersimpan [`SIRAM.ipynb`](file://<folder projek>/siram/SIRAM.ipynb) (Cell 28 & 30), yang dijalankan pada **60 query sintetis** + **ChromaDB** + **`paraphrase-multilingual-MiniLM-L12-v2` (128 token)**:
 
 **A1 Legacy (Cell 28 — 3 strategi, tanpa `hierarchical`, tanpa `Passage_Recall`, tanpa `Groundedness`):**
 
@@ -143,7 +143,7 @@ Seluruh run di bawah dieksekusi pada **split `dev` (`n=16`: 4 easy, 4 multi_hop,
 ## 3. Analisis Kesalahan Konfigurasi B0–B5
 
 ### 3.1 B0 — Direct LLM Baseline
-- **Status:** Harness sudah ditulis (`b0_zero_shot@v1` di [`prompts.py:76-87`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/src/siram/generation/prompts.py#L76-L87)), **belum pernah dijalankan (0 run)**.
+- **Status:** Harness sudah ditulis (`b0_zero_shot@v1` di [`prompts.py:76-87`](file://<folder projek>/siram/src/siram/generation/prompts.py#L76-L87)), **belum pernah dijalankan (0 run)**.
 - **Risiko Ketidakadilan Backend:** Default config (`src/siram/config.py:18-19`) mengarahkan B0–B3 ke **Ollama (`qwen3:1.7B` GGUF `Q4_K_M` + GBNF JSON mode + chat template khusus dengan `/no_think`)**, sedangkan B4–B5 dijalankan di **`b5/server.py` (HuggingFace 4-bit NF4 tanpa GBNF JSON mode)**. Menjalankan B0–B3 di Ollama dan B4–B5 di HF PEFT melanggar syarat `NLP_IR.pdf` §4 bahwa model dasar, kuantisasi, dan decoding harus identik di seluruh B0–B5.
 
 ### 3.2 B1 — Structured Prompted LLM
@@ -155,7 +155,7 @@ Seluruh run di bawah dieksekusi pada **split `dev` (`n=16`: 4 easy, 4 multi_hop,
 
 ### 3.3 B2 — Naive RAG
 - **Status:** Harness ada, **belum pernah dijalankan (0 run)**.
-- **Kesalahan 1 — Default Config Melanggar Definisi B2 di `NLP_IR.pdf`:** Spesifikasi mewajibkan B2 = *Dense retrieval + fixed chunk + top-k context + answer* (tanpa metadata filter). Namun [`generation/config.py:77, 84`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/src/siram/generation/config.py#L77-L84) dan [`cli.py:687, 1143`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram/src/siram/cli.py#L1143) memakai default **`strategy="section_aware"`** dan **`use_query_filters=True`** untuk B2! Jika dijalankan tanpa flag manual `--strategy fixed_large --no-query-filters`, B2 berubah menjadi sebagian B3.
+- **Kesalahan 1 — Default Config Melanggar Definisi B2 di `NLP_IR.pdf`:** Spesifikasi mewajibkan B2 = *Dense retrieval + fixed chunk + top-k context + answer* (tanpa metadata filter). Namun [`generation/config.py:77, 84`](file://<folder projek>/siram/src/siram/generation/config.py#L77-L84) dan [`cli.py:687, 1143`](file://<folder projek>/siram/src/siram/cli.py#L1143) memakai default **`strategy="section_aware"`** dan **`use_query_filters=True`** untuk B2! Jika dijalankan tanpa flag manual `--strategy fixed_large --no-query-filters`, B2 berubah menjadi sebagian B3.
 - **Kesalahan 2 — `expand_parent=False` Hardcoded (`rag.py:145`):** `RagRetriever.retrieve()` mematok `expand_parent=False`, mematikan ekspansi parent untuk `hierarchical` di seluruh pipeline generasi (B2–B5 dan A1 groundedness).
 - **Kesalahan 3 — `citation_problems` Tidak Memicu Schema Repair (`runner.py:167-188`):** Masalah marker sitasi salah atau kutipan non-verbatim tidak ditambahkan ke `errors`, sehingga loop perbaikan pertama tidak pernah memperbaiki sitasi rusak.
 
@@ -342,4 +342,4 @@ Putaran ini membaca ulang folder proyek, kedua `.md` sebelumnya, `NLP_IR.pdf`, d
 
 ---
 
-> **Langkah Selanjutnya:** Lihat dokumen desain eksperimen lengkap yang dirancang khusus untuk membereskan seluruh masalah di atas dan dieksekusi secara efisien di **Google Colab Pro** pada [`DESAIN_EKSPERIMEN_COLAB_PRO.md`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/DESAIN_EKSPERIMEN_COLAB_PRO.md).
+> **Langkah Selanjutnya:** Lihat dokumen desain eksperimen lengkap yang dirancang khusus untuk membereskan seluruh masalah di atas dan dieksekusi secara efisien di **Google Colab Pro** pada [`DESAIN_EKSPERIMEN_COLAB_PRO.md`](file://<folder projek>/DESAIN_EKSPERIMEN_COLAB_PRO.md).

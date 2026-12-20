@@ -2,14 +2,14 @@
 
 > **Serah terima agen lain:** baca `HANDOFF_KONTEKS_UNTUK_AGEN.md` (folder yang sama) lebih dulu; dokumen ini adalah rencana induk dan catatan status §9.11 A–P. Status terkini: Fase 1–3 selesai, Fase 4 berikutnya.
 
-> **Dokumen ini adalah cetak biru eksperimen perbaikan end-to-end** untuk proyek TBP NLP **SIRAM** (Kelompok 4 — FATISDA UNS) yang dirancang khusus agar **100% patuh terhadap seluruh ketentuan [`NLP_IR.pdf`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/NLP_IR.pdf)** dan berjalan cepat, stabil, serta hemat Compute Units di **Google Colab Pro (GPU L4 24 GB / A100 40 GB)**.  
-> **Dasar Audit:** Seluruh perbaikan di bawah ini langsung menyelesaikan seluruh temuan forensik pada [`AUDIT_LENGKAP_PROJEK_SIRAM.md`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/AUDIT_LENGKAP_PROJEK_SIRAM.md).
+> **Dokumen ini adalah cetak biru eksperimen perbaikan end-to-end** untuk proyek TBP NLP **SIRAM** (Kelompok 4 — FATISDA UNS) yang dirancang khusus agar **100% patuh terhadap seluruh ketentuan [`NLP_IR.pdf`](file://<folder projek>/NLP_IR.pdf)** dan berjalan cepat, stabil, serta hemat Compute Units di **Google Colab Pro (GPU L4 24 GB / A100 40 GB)**.  
+> **Dasar Audit:** Seluruh perbaikan di bawah ini langsung menyelesaikan seluruh temuan forensik pada [`AUDIT_LENGKAP_PROJEK_SIRAM.md`](file://<folder projek>/AUDIT_LENGKAP_PROJEK_SIRAM.md).
 
 ---
 
 ## 1. Filosofi Eksperimen & Architecture Decision Records (ADR)
 
-Sesuai [`NLP_IR.pdf`](file:///media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/NLP_IR.pdf) §1–§1.2:
+Sesuai [`NLP_IR.pdf`](file://<folder projek>/NLP_IR.pdf) §1–§1.2:
 1. **Isolasi 6 Sumber Kesalahan:** Desain eksperimen wajib memisahkan penyebab kegagalan ke 6 kategori terukur: **`retrieval`**, **`reasoning`**, **`tool`**, **`source`**, **`prompt`**, dan **`adaptation`**.
 2. **Satu Variabel per Langkah:** Semua keputusan konfigurasi dibuat pada split **`dev`**; split **`test`** (68 query) hanya disentuh saat evaluasi akhir terkunci dengan **≥3 run independen** (`seeds = 42, 43, 44`).
 3. **Model Dasar Kompak & Adil:** Seluruh konfigurasi **B0–B5** wajib memakai **model dasar, kuantisasi/presisi, chat template, dan mesin decoding yang 100% identik** (rentang `0.5B–3B`). Dilarang keras mencampur Ollama GGUF untuk B0–B3 dan HF NF4 untuk B4–B5.
@@ -901,6 +901,116 @@ Dijalankan: B0 dan B1, split dev, 3 run, prompt dan seed sama dengan Colab, lewa
 
 **Catatan teknis.** Digest server PEFT hanya hash nama model dasar (+ adapter bila ada), tidak mencakup revisi atau presisi; presisi dan kuantisasi tercatat di `/api/tags` (`quantization_level`) tetapi belum di manifest. Untuk Fase 8, tambahkan `quantization_level` ke manifest generator.
 
+#### Q. Hasil Colab Fase 4 (A1, A2, B0 sampai B3; dev; L4; dibaca dari Drive dan notebook, 2026-12-20) — Fase 4 ditutup
+
+Dijalankan oleh agen lain (Antigravity di Orca) dari notebook `02_Phase4_Retrieval_Baselines_Dev.ipynb` (+ sel R0–R3 untuk rerun 4b), lalu diperiksa ulang terhadap `phase4_summary.json` dan `phase4b_summary.json` di Drive (`outputs/manifests`) dan keluaran sel notebook. Kondisi: vLLM 0.35.0 BF16, `json_object`, Qwen3-1.7B rev `70d244cc…`, digest sama untuk semua konfigurasi, 3 run (seed 42/43/44), `--strict-context`, split **dev saja** (16 query: 4 per slice; 12 answerable + 4 unanswerable; **satu query = 0,0625 Composite**). Lock vLLM lengkap (`pip_freeze_vllm_sha256` 49fbcf74…, torch vLLM 2.14.0+cu130). Qdrant biner diganti ke build `musl` (build `gnu` gagal: `GLIBC_2.43 not found` pada image Colab baru; versi tetap 1.20.2). Snapshot dipulihkan; `points_count` dan SHA-256 chunk cocok dengan `phase1_freeze.json`.
+
+**A2 (retrieval, dev, 12 answerable, filter dipisah).** BM25 jauh di atas dense (Recall@10 0,94 sampai 0,97 vs 0,61 sampai 0,75); awalan `query:`/`passage:` sudah konsisten, jadi dense lemah memang karena query penuh nama dan kode mata kuliah, bukan bug. Pada `section_aware`: dense 0,667 → BM25 0,972 → hybrid RRF 1,000 → +rerank BGE 1,000 (nDCG 0,848) → +filter 1,000 (Recall@5 0,917 → 1,000, nDCG 0,897). Pada stack B3 (hybrid_rerank + filter ON), semua strategi dekat:
+
+| strategi | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | Passage_R@10 | Avg ms |
+|---|---:|---:|---:|---:|---:|---:|
+| fixed_small | 0,931 | 0,972 | 0,861 | 0,822 | 0,861 | 2.873 |
+| fixed_large | 0,861 | 0,861 | 0,875 | 0,768 | 0,778 | 3.557 |
+| section_aware | 1,000 | 1,000 | 0,938 | 0,897 | 0,889 | 2.566 |
+| hierarchical | 0,944 | 0,972 | 0,958 | 0,910 | 0,861 | 2.887 |
+
+Selisih section_aware vs hierarchical adalah satu query dari 12 (hierarchical bahkan lebih tinggi di nDCG dan MRR). Filter tidak mengubah satu angka pun pada fixed_large dan hierarchical; efeknya hanya tampak pada section_aware dan fixed_small (satu query). Q075 (tiga versi RPS mata kuliah yang sama, hanya satu bertanda relevan) gagal di fixed_large pada semua mode hybrid; penyebabnya diduga ambiguitas versi, belum diverifikasi. Reranker BGE tervalidasi (skor probe 0,965 dan 0,030, tidak ter-sigmoid dua kali) pada sentence-transformers 5.7.0. **G2 hijau pada Qdrant nyata:** 8 dari 8 query single-scope mendapat filter (21 sampai 45 dokumen, tidak ada hasil kosong), 0 dari 4 multi-hop diberi filter.
+
+**A1 (generasi via B2-dense, 3 run).**
+
+| strategi | Passage_R@10 | konteks rata-rata (token) | Quote support | F1 | Composite | Abstain recall | Temporal | indeks Qdrant MB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fixed_small | 0,375 | 2.041 | 0,613 | 0,234 | 0,363 | 0,75 | 0,25 | 821 |
+| fixed_large | 0,542 | 3.227 | 0,757 | 0,280 | 0,419 | 0,83 | 0,25 | 588 |
+| section_aware | 0,472 | 1.857 | 0,650 | 0,253 | 0,439 | 1,00 | 0,25 | 697 |
+| hierarchical | 0,458 | 3.511 | 0,776 | 0,327 | 0,433 | 0,75 | 0,50 | 944 |
+
+`expand_parent` pada hierarchical terbukti jalan end-to-end (240 passage diperluas). Seleksi otomatis notebook memakai Composite (0,75·F1 + 0,25·Abstain_Recall); karena dev hanya punya 4 query unanswerable, selisih section_aware vs hierarchical (0,0069) berasal dari satu query. **Desain tidak punya aturan pemilih A1 yang dibekukan sebelumnya; hasil A1 dinyatakan seri.**
+
+**Keputusan A1 (dikunci 2026-12-20): `section_aware`, sebagai tie-break biaya, bukan kemenangan performa.** Alasan: performa seri di dev; konteks rata-rata 1.857 vs 3.511 token (±2× lebih hemat); indeks 697 vs 944 MB (JSONL 326 vs 1.069 MB); `max_seq_length` training B5 lebih kecil; pada rerun 4b hierarchical di B3 tidak lebih baik (Composite 0,447 vs 0,482), lebih lambat (p50 11,9 vs 9,6 s) dan lebih sering terpotong (6 dari 48 vs 0). Hierarchical tetap dilaporkan di tabel A1.
+
+**B0 sampai B3 resmi dev = rerun 4b (`num_predict` 1024).** Hasil `phase4` (cap 768, rerun pertama) disimpan sebagai pembanding.
+
+| | valid | F1 | Composite | Abstain recall | Temporal | Quote supp | Doc-evid recall | p50 (s) | terpotong | repair dicoba/dipakai |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| B0 | 1,000 | 0,165 | 0,186 | 0,25 | 0,00 | — | 0,00 | 2,09 | 0 | 0/0 |
+| B1 | 1,000 | 0,131 | 0,224 | 0,50 | 0,00 | — | 0,00 | 1,34 | 0 | 0/0 |
+| B2 | 1,000 | 0,296 | 0,409 | 0,75 | 0,25 | 0,717 | 0,486 | 10,21 | 2 | 19/3 |
+| B3a | 0,938 | 0,309 | 0,420 | 0,75 | 0,50 | 0,770 | 0,819 | 6,74 | 4 | 16/3 |
+| B3 (section_aware) | 1,000 | 0,365 | 0,482 | 0,83 | 0,83 | 0,600 | 0,917 | 9,59 | 0 | 19/0 |
+| B3 hierarchical (tabel A1) | 0,938 | 0,318 | 0,447 | 0,83 | 0,75 | 0,662 | 0,903 | 11,89 | 6 | — |
+
+Delta (Composite): B1−B0 +0,038; B2−B1 +0,186; B3a−B2 +0,010; B3−B3a +0,063. Pada `phase4` (cap 768) deltanya +0,035; +0,194; +0,038; +0,022. **Rerun dengan konfigurasi dan seed identik menggeser Composite sampai 0,037** (B3a 0,4565 → 0,4195); vLLM tidak deterministik sampai tingkat bit, dan dev hanya 16 query. Jadi hanya dua hal yang kuat: B2 jauh di atas B1 (retrieval membantu) dan Doc_Evidence_Recall naik 0,49 → 0,82 → 0,92. Selisih B3a−B2 dan B3−B3a belum bisa dibaca sebagai efek; perbandingan resmi memakai paired bootstrap per-query di test. B3 memiliki Quote support terendah (0,60) dan p50 9,6 s; 18 sampai 19 dari 48 item memicu repair karena masalah sitasi, tetapi repair hanya dipakai 0 sampai 3 kali.
+
+**B0 tanpa `json_object` (3 run, cap 768).** n_abstain 11/11/10, token prompt total 58.992 (≈2,5×), F1 0,092, Abstain recall 0,75, Composite 0,256. Ini mereproduksi perilaku server PEFT lokal (10/12/11) sehingga **mode JSON terkendala terbukti penyebab utama selisih Colab vs lokal pada B0**. Konsekuensi: Composite B0 tanpa JSON (0,256) lebih tinggi daripada B1 dengan JSON (0,224) karena model lebih sering abstain (F1 jawaban justru 0,092), sehingga **tanda B1−B0 bergantung pada kondisi decoding**. Tulis di Limitations; semua konfigurasi tetap memakai `json_object`.
+
+**Pemotongan keluaran (gerbang `no_output_truncated`).** Run `phase4` (cap 768): B2 5, B3a 3, B3 3 panggilan terpotong dari 48 per konfigurasi; B0/B1 nol. Menaikkan cap ke 1024 tidak menghilangkannya (4b: B2 2, B3a 4, B3 0, hierarchical 6 dari 48) dan B3a malah menurun valid_rate-nya menjadi 0,938 (tiga item `[length, length]` = 2.048 token, invalid). Teks keluaran (sel R3) menunjukkan penyebabnya: model **menyalin passage verbatim dalam jumlah besar**, yaitu field `quote` berisi seluruh tabel CPL/penilaian (Q029, Q050, Q011) atau `answer` berisi seluruh deskripsi mata kuliah (Q006), ±3.200 sampai 3.800 karakter, padahal prompt membatasi quote 300 karakter. Rasio 5-gram berulang tinggi (0,39 sampai 0,51) pada Q050 dan Q011 sebagian bersumber dari baris duplikat di dokumen; Q006, Q029, dan Q048 rendah (0,06 sampai 0,18), jadi ini bukan loop murni. Chunk/parent lebih panjang (fixed_large, hierarchical) memicu lebih banyak penyalinan; section_aware 0 pemotongan di 4b.
+
+**Perubahan gerbang (dilakukan setelah melihat hasil, disetujui pemilik 2026-12-20; wajib dicatat sebagai post-hoc).** `no_output_truncated` semula "harus 0" (dirancang untuk mendeteksi pemotongan *diam-diam*). Pemotongan di sini tercatat per item dan dihitung gagal (invalid), jadi gerbang diubah menjadi: **terpotong ≤ 5% panggilan per konfigurasi, dilaporkan per item**. Hasil 4b: B0 0%, B1 0%, B2 4,2% (lulus), **B3a 8,3% (melampaui ambang)**, B3 0% (lulus). B3a dan `valid_rate ≥ 0,95` untuk B3a (0,938) **gagal** dan dicatat sebagai pengecualian terdokumentasi; B3a hanya kontrol delta (B3a−B2) dan bukan konfigurasi akhir. Perbaikan akar masalah (batas panjang quote/answer lewat schema `maxLength` guided-JSON atau verifier B4 yang memangkas sitasi panjang) dijadwalkan di Fase 5 dan harus mengulang semua konfigurasi karena mengubah kondisi decoding.
+
+**Gerbang Fase 4 (4b):** valid_rate ≥ 0,95: B0, B1, B2, B3 lulus, B3a 0,938 (pengecualian); overflow konteks 0; prompt terpotong 0; `json_enforced_on_every_call` lulus; digest model sama lulus; G2 pada Qdrant nyata lulus; lock vLLM lengkap lulus. Konteks maksimum rata-rata hanya 1,9 sampai 3,5 rb token (maks 5.500), jauh di bawah 12.288.
+
+**Keterbatasan yang harus masuk laporan:** (1) dev 16 query (4 per slice) hanya screening; (2) nondeterminisme vLLM antar rerun; (3) B1−B0 bergantung pada mode decoding; (4) aturan A1 ditetapkan sebagai tie-break biaya setelah hasil seri; (5) pemotongan keluaran 4,2 sampai 8,3% pada fixed_large akibat penyalinan; (6) `Unsupported_Claim_Rate` belum ada (Fase 5); (7) manifest `git_commit` kosong (zip tanpa `.git`) dan `generator.host` masih nilai bawaan Ollama padahal backend vLLM (kosmetik provenance); (8) `items.jsonl` per run tersimpan di Drive (`results/phase4b/`) tetapi tidak dibaca langsung oleh agen.
+
+**Temuan tak terduga yang mengubah rencana Fase 5:** repair sitasi memakan banyak panggilan tetapi jarang berguna (3 dari ±19 per konfigurasi), sehingga B4 tidak boleh bertumpu pada repair; verifier NLI harus memangkas klaim/sitasi tak didukung dan membatasi panjang kutipan.
+
+Berkas Drive: `outputs/manifests/{phase4_summary,phase4b_summary}.json`, `generator_server_phase4.log`, `pip_freeze_vllm_env.txt`, `environment_colab.lock.json`; `outputs/results/{phase4,phase4b}/`.
+
+#### R. Status pelaksanaan Fase 5.1 (laptop, 2026-12-20): verifier NLI, penilai klaim independen, repair sadar-terpotong
+
+Selesai secara lokal (392 tes lulus, 2 dilewati). Belum dijalankan dengan model NLI sungguhan; itu dilakukan di Colab lewat notebook `03_Phase5_Verifier_Judge.ipynb` (sel N0 sampai N6).
+
+**Keputusan yang mengubah rencana.**
+1. **Model NLI bukan yang tertulis di desain awal.** Metadata Hugging Face menunjukkan `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` (pilihan P9) **tidak dilatih pada bahasa Indonesia** (daftar bahasa model tanpa `id`). Verifier B4 memakai varian `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` (daftar bahasa memuat `id`; ukuran sama 279 M parameter; MIT; revisi `b5113eb3…`).
+2. **Verifier dan penilai metrik sengaja berbeda** agar `Unsupported_Claim_Rate` tidak dinilai model yang memangkas klaim: penilai = `joeddav/xlm-roberta-large-xnli` (arsitektur XLM-R large, data latih XNLI, 560 M, MIT, revisi `b227ee84…`). Independensi hanya parsial (sama-sama keluarga NLI multibahasa); kesepakatan keduanya diukur (Cohen kappa pada sapuan ambang, sel N4) dan wajib dilaporkan.
+3. **Penyelamatan JSON terpotong (salvage) dibatalkan.** Parser sengaja menolak JSON terpotong (docstring `extract_json_object`) karena hasilnya tampak valid padahal kehilangan field. Gantinya: **repair sadar-terpotong**: bila panggilan pertama berhenti karena `finish_reason=length` dan keluaran tidak valid, instruksi repair menambah perintah meringkas (answer ≈100 kata, claims ≤4, citations ≤3, quote ≤200 karakter). `repair_trigger` bernilai `truncated`. Panggilan pertama tidak berubah, jadi B0/B1 tidak terpengaruh, tetapi B2/B3 dengan item terpotong berubah di panggilan kedua (rerun B2/B3a/B3 diperlukan; sel N2).
+4. **Pemangkasan kutipan** (`trim_quote`, ≤300 karakter pada batas kata) ada di dalam verifier, jadi hanya berlaku pada B4+. Guided-JSON `maxLength` tetap cadangan bila pemotongan berlanjut.
+
+**Yang dibangun.**
+- `generation/nli.py`: pemecah kalimat, jendela 2 sampai 3 kalimat (stride 1), pemeringkat jendela berbasis term (angka dan singkatan pendek `3`, `sks` dipertahankan; ini menutup cacat P9), `HFNLIScorer` (lazy; pemetaan label dari `id2label`; `truncation="only_first"` agar klaim tidak terpotong), `judge_units` (skor unit = entailment maksimum antar jendela; didukung bila `entailment ≥ ambang` dan `≥ contradiction`), dan `verify_with_nli`.
+- Perilaku verifier: output yang sudah abstain **tidak diverifikasi dan tidak di-repair**; klaim tak didukung dibuang; **kalimat jawaban** tak didukung ikut dibuang (`prune_answer`), supaya `claims` tidak "bersih" sementara `answer` masih memuat isi tak didukung (ini celah penilaian yang ditutup); lolos bila ada ≥1 unit didukung (unit = klaim bila ada, selain itu kalimat jawaban); abstain penuh hanya bila 0 unit didukung; repair 1× memakai keluaran **ter-parse terbaru** (bukan `raw_output`). Premis = passage yang kutipannya lolos verifikasi verbatim, atau seluruh konteks bila tak ada (`premise_scope`).
+- Konfigurasi: `AdaptiveConfig.verifier` (`nli` default, `lexical` hanya reproduksi), `nli_model`, `nli_threshold` (0,5 = **placeholder, wajib dikalibrasi di dev**), `nli_top_windows`, `prune_answer`, `max_quote_chars`. CLI: `--verifier --nli-model --nli-threshold --nli-top-windows --nli-device --no-prune-answer --max-quote-chars`. `verifier=nli` tanpa penilai menghasilkan error eksplisit, bukan diam-diam kembali ke verifier lama. Manifest: `adaptive.nli_summary`.
+- `eval/claim_judge.py` dan perintah `judge-claims`: penilai terpisah dari generasi; menulis `run_*/judgements.jsonl` (tidak menyentuh `items.jsonl`); `eval-answer` menggabungkannya otomatis. `Unsupported_Claim_Rate` (klaim) dan **`Unsupported_Answer_Sentence_Rate`** (kalimat jawaban) kini terisi bila ada judgements, selain itu tetap `None`. Premis penilai = seluruh passage yang dilihat generator.
+- **Teks passage kini disimpan di `items.jsonl`** (`retrieved[].text`, teks persis yang dilihat model). Run lama (termasuk `phase4`/`phase4b`) tidak punya teks ini sehingga **tidak dapat dinilai penilai independen**; penilai menolaknya dengan pesan jelas. Rerun B2/B3a/B3 di notebook 03 menghasilkan artefak yang bisa dinilai.
+- Tes: `tests/test_nli_p51.py` (35 tes: pemotongan dan jendela, label kedua urutan checkpoint, pemisahan verifier dan penilai, pangkas selektif, abstain tidak diverifikasi, repair sekali dengan keluaran ter-parse, abstain bila tetap gagal, repair sadar-terpotong, alur judgements ke headline, model BERT mini lokal untuk `HFNLIScorer`, dan satu tes ujung-ke-ujung `run_generation("b4")` dengan retriever/klien tiruan); `tests/test_colab_notebook.py` untuk notebook 03.
+
+**Belum terbukti (menunggu Colab).** Kualitas kedua model NLI pada teks tabel RPS berbahasa Indonesia; ambang entailment yang tepat; seberapa sering verifier memangkas jawaban benar (over-pruning); kesepakatan verifier vs penilai; apakah repair sadar-terpotong menghilangkan pemotongan fixed_large. Notebook 03 mengukur semuanya di dev saja dan menyimpan `manifests/phase5a_summary.json` dan `results/phase5a/`.
+
+**Dampak ke rencana.** Setelah 5.1, kondisi generasi B2/B3 berubah (repair sadar-terpotong), jadi angka B2/B3a/B3 dari notebook 03 menggantikan `phase4b` sebagai pembanding B4 dan B0/B1 tidak perlu diulang (panggilan pertama tidak berubah). Zip kode baru ada di `colab_update_p5/` (ganti `inputs/siram_repo.zip` di Drive; unggah notebook 03).
+
+#### S. Hasil Colab Fase 5.1 dan pelaksanaan Fase 5.2 (2026-12-20)
+
+**S1. Hasil notebook 03 (dev, 3 run, `--num-predict 1024`, section_aware).**
+
+| | F1 | Composite | valid | terpotong | Unsupported_Claim (penilai xlm-r) | Unsupported_Answer_Sentence |
+|---|---|---|---|---|---|---|
+| B2 | 0,289 | 0,404 | 0,938 | 6,3% (3/48) | 0,157 | 0,289 |
+| B3a | 0,344 | 0,445 | 1,000 | 4,2% (2/48) | 0,132 | 0,256 |
+| B3 | 0,372 | 0,508 | 1,000 | 2,1% (1/48) | 0,112 | 0,290 |
+
+- Urutan B2 < B3a < B3 sama dengan `phase4b` (0,409 / 0,420 / 0,482); lompatan B3 terhadap B2 (+0,104) lebih besar dari drift vLLM yang terukur (≤0,037). **Gate B2 gagal** (valid 0,938 < 0,95; terpotong 6,3% > 5%): dicatat sebagai pengecualian, gate tidak diubah lagi. B2 hanya pembanding, bukan bagian B4.
+- Selisih Unsupported_Claim antar konfigurasi ≈1 sampai 2 klaim per run (±28 klaim/run; 1 klaim = 0,036) sehingga **tidak bermakna**; Unsupported_Answer_Sentence tidak monoton. Dipakai sebagai baseline saja.
+- Tokenizer penilai xlm-r gagal di Colab (protobuf 6.33.6 < gencode 7.36.1) dan diperbaiki dengan `tokenizer_fallback` ke `FacebookAI/xlm-roberta-large@c23d21b0` (`sentencepiece.bpe.model` identik: git blob sha1 `db9af13b…`, 5.069.051 byte).
+- Sapuan ambang (515 unit): proporsi didukung verifier 0,668 vs penilai 0,794 pada tau 0,5; **kappa verifier-penilai 0,31 sampai 0,39** (maks 0,393 di 0,7). Penilai salah pada kasus mudah di smoke test (“3 SKS” entailment 0,155, contradiction 0,717).
+
+**S1b. Validasi dengan label Claude (opsi B, tanpa API).** 57 unit dari 12 item dev dilabeli secara buta (skor model disimpan terpisah) oleh Claude Sonnet 5.5 di sesi kerja: 26 didukung, 17 tidak didukung, 13 sebagian atau atribusi ambigu, 1 abstain benar. Pada 43 unit yang jelas (didukung vs tidak): verifier AUC 0,79, akurasi 0,72, kappa 0,38 (tau 0,5); penilai AUC 0,81, akurasi 0,70, kappa 0,30 (tau 0,5) dan 0,77/0,48 (tau 0,7). Kedua model **jarang membuang klaim benar** (FN 2 sampai 3 dari 26) tetapi **sering meloloskan klaim salah** (FP 8 sampai 11 dari 17). Kegagalan dominan: **campur entitas**, yaitu teks yang ada di konteks tetapi milik mata kuliah atau prodi lain (Q029: isi “Pengembangan Aplikasi Bergerak” dilekatkan ke PBO; Q075: Kewirausahaan Sains Data dijawab untuk Informatika; Q048: klaim S1 Pendidikan Biologi tanpa passage Biologi). NLI membandingkan teks dengan teks dan tidak tahu identitas. **Batasan:** label bukan label manusia; sampel kecil; 13 unit ambigu dikeluarkan sehingga hasil berubah menurut definisi (ketat/longgar); `Unsupported_Claim_Rate` penilai adalah **batas bawah** (penilai meloloskan banyak klaim salah-atribusi). Skrip dan label: `projek/label_phase5a_analysis.py` (di luar git).
+
+**Keputusan setelah S1.** Ambang verifier **dibekukan 0,5 tanpa tuning di dev**; A3 melaporkan 0,3 dan 0,7 sebagai sensitivitas. Pemeriksaan atribusi MK/prodi ditambahkan (S2) karena celah terbesarnya adalah identitas, bukan bahasa.
+
+**S2. Fase 5.2 (selesai lokal; 433 tes lulus, 2 dilewati). Kalibrasi retry menunggu notebook `04_Phase5_2_Adaptive_Calibration.ipynb`.**
+
+*Aturan ditetapkan sebelum ada angka retrieval B4:* (1) skor kecukupan = `0,6 × rata-rata rerank_prob top-2 + 0,4 × cakupan entitas` (bobot dari P8, tidak dituning); (2) retry maksimal 1×, melebarkan `top_k` ×2 dan melepas filter; (3) ambang dipilih di **train** (16 query, 4 per slice): ambang terbesar dari {0,30 … 0,95} yang menjaga retry rate slice `easy` ≤ 25% (≤1 dari 4 query), bila tidak ada maka 0,30; (4) **dev hanya konfirmasi**, tidak dipakai memilih, test tidak disentuh; (5) planner `entity` dipertahankan bila recall dokumen@5 gabungan train+dev (query answerable) tidak lebih rendah daripada retrieval tetap B3. Menyimpang dari desain asli (“dikalibrasi di dev”): dipilih di train supaya dev tetap data konfirmasi; target retry 30 sampai 50% di multi-hop/temporal hanya dilaporkan, tidak dipaksakan.
+
+*Yang dibangun.*
+- `generation/entities.py`: leksikon korpus (hanya kolom `nama_mk`, `kode_mk`; nama MK yang identik nama prodi dibuang), ekstraksi entitas (prodi lebih dulu dengan isyarat jelas, lalu nama MK terpanjang, lalu kode MK), **planner entitas** (query asli + satu subquery per MK atau per prodi yang dibandingkan; **nama MK yang memuat “dan” tidak dipecah**), `entity_coverage`, dan `check_attribution`.
+- `generation/adaptive.py`: `planner="entity"` (default; `llm` dan `deterministic` tetap ada; prompt LLM kini melarang memecah nama dan selalu menyertakan query asli), filter per subquery, **penggabungan dengan skor tertinggi** (bukan yang pertama terlihat; perbaikan P8c), `calibrated_sufficiency` (`sufficiency="calibrated"` default, `legacy` hanya reproduksi), `max_retrieval_retries=1`, jejak per percobaan (`attempt_doc_ids`, `attempt_features`).
+- `RetrievedPassage.rerank_prob` kini diteruskan dari reranker.
+- **Pemeriksaan atribusi** di verifier NLI (`check_attribution`, default aktif, `--no-attribution-check` untuk ablation): unit yang mendapat dukungan NLI ditolak bila menyebut MK (nama lengkap atau singkatan huruf awal seperti PBO) yang berbeda dari MK passage pendukung, atau menyebut prodi (taksonomi) yang tidak ada pada prodi passage pendukung. Murni metadata, tanpa model. **Batas:** hanya mendeteksi bila unit menyebut nama; klaim tanpa nama (mis. “Di S1 Informatika (FATISDA) bahan kajian…”) lolos bila prodi cocok, dan hanya jendela terbaik yang diperiksa.
+- Probe kalibrasi: `generate --probe-retrieval` (`generation/probe.py`) membandingkan retrieval tetap B3 dengan retrieval adaptif yang dipaksa menjalankan semua percobaan, sehingga ambang bisa dipilih offline tanpa mengulang retrieval; split `test` ditolak. Keluaran: skor percobaan-1, recall dokumen sebelum dan sesudah retry per query.
+- Hasil lokal planner pada **teks query** train+dev (tanpa retrieval): 8 dari 8 query `multi_hop` dipecah (per prodi atau per MK), 0 dari 8 `easy` dan 0 dari 8 `temporal_conflict` dipecah; query `unanswerable` tanpa entitas tidak dipecah. Catatan kejujuran: ekstraktor diperbaiki dengan membaca teks query train+dev (bug: nama prodi yang juga nama MK, mis. “Fisika”, “Kimia”, dikenali sebagai MK, dan sebutan prodi yang tertutup nama MK); tidak ada metrik hasil yang dipakai.
+
+*Belum terbukti.* Apakah planner entitas menaikkan recall@5 pada multi-hop; di mana ambang jatuh dan apakah retry easy ≈ 0 di dev; apakah retry menaikkan recall pada temporal_conflict (query tersebut punya satu dokumen relevan, jadi retry kemungkinan tidak membantu); seberapa sering atribusi menolak klaim benar (false rejection).
+
 ## 10. Tata Kelola yang Dituntut `NLP_IR.pdf` §1 tetapi Belum Ada (Ditambahkan di Putaran 2)
 
 `NLP_IR.pdf` §1 menyebut implementasi *prompt registry*, *versioning*, *observability*, *evaluation harness*, *hallucination audit*, *privasi dan fairness*, serta *pertanggungjawaban individu*. Berikut cara memenuhinya tanpa menambah banyak komputasi.
@@ -937,10 +1047,10 @@ Jangan menjalankan satu run `test` resmi sampai seluruh butir ini hijau. Setiap 
 | # | Gerbang | Cara memeriksa | Status awal |
 |---|---|---|---|
 | G1 | **Index Gate (P15)** lulus untuk 4 koleksi | `points_count == n_chunk`; semua `doc_id` payload ∈ korpus; semua `doc_id` qrels ∈ payload | **Hijau** (Colab L4, 2026-12-19; §9.11 J) |
-| G2 | Filter query-side menggantikan `record["filters"]` | Uji unit: 7 query multi-hop → `filters={}`; tidak ada pembacaan `filters` dari benchmark di jalur retrieval | Lulus tes lokal (§9.11 F; kini 25 multi-hop → `{}`); verifikasi pada indeks Qdrant nyata dilakukan di Fase 4 |
-| G3 | Metrik tunggal sudah diperbaiki (P12, P13) | Uji unit: oracle jawaban gold `Answerable F1 = 1.0`; abstain benar pada `unanswerable` = skor penuh di Composite; `nDCG@10 ≤ 1.0` pada 304 qrels; `fixed_*` ≠ 0 | Lulus tes lokal untuk IR (P13) dan jawaban (P12); `Unsupported_Claim_Rate` menunggu penilai NLI (Fase 5) |
+| G2 | Filter query-side menggantikan `record["filters"]` | Uji unit: 7 query multi-hop → `filters={}`; tidak ada pembacaan `filters` dari benchmark di jalur retrieval | **Hijau** (Qdrant nyata, Colab L4, 2026-12-20: 8/8 query single-scope berfilter, 0/4 multi-hop; §9.11 Q) |
+| G3 | Metrik tunggal sudah diperbaiki (P12, P13) | Uji unit: oracle jawaban gold `Answerable F1 = 1.0`; abstain benar pada `unanswerable` = skor penuh di Composite; `nDCG@10 ≤ 1.0` pada 304 qrels; `fixed_*` ≠ 0 | Lulus tes lokal untuk IR (P13) dan jawaban (P12); penilai klaim independen siap (§9.11 R), angka `Unsupported_Claim_Rate` menunggu penilai NLI (Fase 5) |
 | G4 | PII scrubber aktif di teks, payload, dan path | Pemindaian regex NIP 18-digit/email pada seluruh chunk = 0 | **Hijau** (laptop dan Colab; §9.11 J) |
-| G5 | Satu model, satu runtime untuk B0–B6 | Manifest berisi revisi model, versi vLLM, dtype yang sama pada semua config | Sebagian: B0/B1 dev lulus (vLLM 0.35.0, BF16, revisi `70d244cc…`, digest sama; §9.11 O). Lock lingkungan vLLM belum lengkap; B2–B6 belum dijalankan |
+| G5 | Satu model, satu runtime untuk B0–B6 | Manifest berisi revisi model, versi vLLM, dtype yang sama pada semua config | Sebagian: B0 sampai B3 dev lulus (vLLM 0.35.0, BF16, revisi `70d244cc…`, digest sama, lock vLLM lengkap; §9.11 Q); B4 sampai B6 belum |
 | G6 | B1 dan B2 memakai preset resmi | B1: few-shot train-only; B2: dense + `fixed_large` + filter OFF + rerank OFF | Lulus tes lokal (§9.11 H); efek ke keluaran model menunggu Fase 3–4 |
 | G7 | Parameter B4 dikalibrasi di `dev` dan dibekukan | `retry_rate` pada `easy` ≈ 0 dan pada multi-hop/temporal 30–50%; ambang NLI dan sufficiency tersimpan | Belum |
 | G8 | Konfigurasi B5 dipilih di `dev` (§4.5) dan di-hash | Semua varian screening tercatat; hash konfigurasi dibekukan | Belum |

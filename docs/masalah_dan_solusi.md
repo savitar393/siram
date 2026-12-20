@@ -1,4 +1,4 @@
-# Masalah yang ditemukan dan solusinya (Fase 1 sampai 4)
+# Masalah yang ditemukan dan solusinya (Fase 1 sampai 5.1)
 
 Dokumen ini mencatat **masalah nyata** yang ditemukan sejak audit v1 sampai akhir Fase 3, **bukti terukurnya**, **solusi yang diterapkan**, dan **status** tiap item. Tujuannya agar orang yang melanjutkan tahu *mengapa* kode dan keputusan sekarang berbentuk seperti itu, dan tidak mengulang kesalahan yang sama.
 
@@ -18,6 +18,8 @@ Dokumen ini mencatat **masalah nyata** yang ditemukan sejak audit v1 sampai akhi
 | E. Runtime dan infrastruktur | 8 | 1 | 1 |
 | F. Komponen yang dijadwalkan Fase 5 sampai 8 | 0 | 0 | 5 |
 | G. Temuan Fase 4 (Colab dev) | 5 | 3 | 2 |
+| H. Temuan Fase 5.1 (verifier NLI) | 8 | 3 | 1 |
+| I. Temuan Fase 5.2 (planner/retry/atribusi) | 2 | 4 | 0 |
 
 ---
 
@@ -113,6 +115,38 @@ Temuan audit yang **belum diperbaiki** dan menunggu fasenya; jangan menganggapny
 | G8 | **Retrieval: dense lemah, BM25 kuat.** Recall@10 dense 0,61 sampai 0,75 vs BM25 0,94 sampai 0,97 (query penuh nama dan kode mata kuliah; awalan `query:`/`passage:` sudah benar, jadi bukan bug). Filter tidak mengubah angka di fixed_large dan hierarchical. Q075 (3 versi RPS mata kuliah sama, 1 relevan) gagal di fixed_large. | Hybrid + rerank BGE + filter dipakai di B3; Q075 dicatat sebagai ambiguitas versi (dugaan, belum diverifikasi). | Selesai / dugaan |
 | G9 | **Provenance manifest bolong.** `git_commit` kosong (zip tanpa `.git`); `generator.host` masih nilai bawaan Ollama padahal backend vLLM. | Belum diperbaiki (kosmetik); isi `git_commit` dari `pack_colab_inputs.py` saat zip dibangun ulang. | Terbuka |
 | G10 | **Repair sitasi jarang berguna.** Per konfigurasi ±16 sampai 21 dari 48 item memicu repair (hampir semuanya karena sitasi), tetapi repair hanya dipakai 0 sampai 3 kali; menambah latensi (p50 6 sampai 10 s). | B4 tidak boleh bertumpu pada repair; verifier NLI Fase 5 memangkas klaim/sitasi tak didukung. | Terbuka |
+
+## H. Temuan Fase 5.1 (verifier NLI dan penilai klaim; detail di desain §9.11 R)
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| H1 | **Model NLI desain tidak dilatih pada bahasa Indonesia.** Metadata HF: `mDeBERTa-v3-base-mnli-xnli` tanpa `id` di daftar bahasa; varian `...-xnli-multilingual-nli-2mil7` memuatnya. | Verifier = varian 2mil7 (revisi dipin di `siram.config.NLI_MODEL_PROFILES`). Ambang dan kualitas pada teks RPS tetap harus diukur di Colab. | Selesai (kode) |
+| H2 | **Penilai metrik tidak independen** bila verifier dan metrik memakai model sama. | Penilai = `joeddav/xlm-roberta-large-xnli` (arsitektur dan data berbeda), dijalankan terpisah lewat `judge-claims`; kesepakatan (kappa) diukur. Independensi hanya parsial. | Selesai (kode) |
+| H3 | **Memangkas klaim tanpa memangkas jawaban = celah penilaian.** `claims` bisa bersih sementara `answer` masih memuat isi tak didukung. | Verifier juga memangkas kalimat jawaban tak didukung; penilai melaporkan `Unsupported_Answer_Sentence_Rate` di samping `Unsupported_Claim_Rate`. | Selesai (kode) |
+| H4 | **Verifier lama:** token <4 huruf dibuang (`sks`, `3`), semua-atau-tidak-sama-sekali, repair mengirim `raw_output` lama dan memperbaiki output yang sudah abstain. | Verifier NLI: angka dan singkatan dipertahankan, pangkas selektif, abstain penuh hanya bila 0 unit didukung, repair 1× dengan keluaran ter-parse terbaru, abstain tidak diverifikasi. | Selesai (kode) |
+| H5 | **Premis NLI >512 token.** Chunk bisa 600 sampai 850 token. | Jendela 2 sampai 3 kalimat; skor maksimum antar jendela terbaik; `truncation="only_first"`. | Selesai (kode) |
+| H6 | **Teks passage tidak tersimpan di `items.jsonl`** sehingga hasil `phase4`/`phase4b` tidak bisa dinilai penilai independen. | `retrieved[].text` kini disimpan; penilai menolak run lama dengan pesan jelas; rerun B2/B3a/B3 di notebook 03. | Selesai |
+| H7 | **Pemotongan keluaran karena penyalinan verbatim** (Fase 4, G4). Rencana awal "salvage JSON terpotong" ditolak: parser sengaja tidak menyelamatkan JSON parsial karena tampak valid padahal kehilangan field. | Repair sadar-terpotong (perintah meringkas; `repair_trigger=truncated`) dan pemangkasan kutipan ≤300 karakter di verifier. Efektivitasnya belum terbukti. | Sebagian |
+| H8 | **Ambang NLI 0,5 hanyalah placeholder.** | Sapuan 0,3 sampai 0,9 + kappa di notebook 03; ambang dikunci di A3 pada dev dengan aturan yang ditulis sebelum melihat angka. | Terbuka |
+| H9 | **Tokenizer penilai xlm-r gagal di Colab** (protobuf 6.33.6 < gencode 7.36.1; jalan cadangan tiktoken salah format). | `tokenizer_fallback` ke `FacebookAI/xlm-roberta-large@c23d21b0` (berkas `sentencepiece.bpe.model` identik, blob sha1 `db9af13b…`); sumber tokenizer dicatat di `describe()`. | Selesai |
+| H10 | **Verifier dan penilai kurang sepakat** (kappa 0,31 sampai 0,39; penilai salah pada “3 SKS”). | Validasi dengan 57 label Claude (buta): AUC 0,79 (verifier) dan 0,81 (penilai); keduanya meloloskan klaim salah-atribusi. `Unsupported_Claim_Rate` dilaporkan sebagai batas bawah dengan keterbatasan. | Selesai (terbatas) |
+| H11 | **Gate B2 pada rerun 5.1 gagal** (valid 0,938; terpotong 6,3%). | Dicatat sebagai pengecualian; gate tidak diubah lagi; B2 hanya pembanding. | Dicatat |
+| H12 | **NLI tidak tahu identitas MK/prodi**: klaim yang teksnya ada di konteks tetapi milik MK/prodi lain lolos (Q029, Q075, Q048). | Pemeriksaan atribusi metadata di verifier (bagian I, I4). | Selesai (kode) |
+
+---
+
+## I. Temuan Fase 5.2 (planner entitas, kecukupan terkalibrasi, retry terbatas, atribusi; detail di desain §9.11 S)
+
+Aturan kalibrasi ditulis sebelum ada angka retrieval B4 (desain S2). Notebook `04_Phase5_2_Adaptive_Calibration.ipynb` hanya retrieval (tanpa vLLM, tanpa test).
+
+| # | Masalah dan bukti | Solusi | Status |
+|---|---|---|---|
+| I1 | **Pemecah klausa memotong nama MK pada kata “dan”** (P8b). | Planner `entity`: pecah menurut entitas korpus (MK, prodi, kode), bukan kata sambung; nama MK yang memuat “dan” utuh. Uji: 8/8 multi_hop terpecah, 0/8 easy dan 0/8 temporal pada teks query train+dev. | Selesai (kode); dampak ke recall menunggu Colab |
+| I2 | **Skor kecukupan lama tidak pernah memicu retry** (`diversity` memberi 0,30 gratis; term coverage kasar). | `calibrated_sufficiency` = 0,6×rerata rerank_prob top-2 + 0,4×cakupan entitas (bobot P8). Ambang dipilih di train dengan aturan tetap, dikonfirmasi di dev. | Selesai (kode); ambang menunggu Colab |
+| I3 | **Merge hasil retry memakai “yang pertama terlihat”**, bukan skor tertinggi (P8c). | Gabung dengan skor tertinggi; filter per subquery; retry melepas filter dan melebarkan top_k ×2, maksimal 1×. | Selesai |
+| I4 | **Klaim salah-atribusi lolos NLI** (S1b). | `check_attribution`: unit ditolak bila menyebut MK/prodi yang tidak cocok dengan passage pendukung (metadata, tanpa model). Batas: hanya bila nama disebut; hanya jendela terbaik diperiksa. | Selesai (kode); false rejection belum diukur |
+| I5 | **Ekstraktor entitas keliru pada nama prodi yang juga nama MK** (“Fisika”, “Kimia”, “Komunikasi Pertanian”). Ditemukan dengan membaca teks query train+dev. | Prodi diekstrak lebih dulu dengan isyarat jelas; nama MK identik nama prodi dibuang dari leksikon; tes regresi. | Selesai |
+| I6 | **Kalibrasi di dev akan membuat dev tidak bersih.** | Pilih ambang di train (aturan: terbesar dengan retry easy ≤ 25%), dev hanya konfirmasi; menyimpang dari desain asli dan dicatat. | Keputusan |
 
 ---
 

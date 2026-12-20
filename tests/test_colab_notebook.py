@@ -242,3 +242,95 @@ class Phase4NotebookTest(unittest.TestCase):
         parser.parse_args(shlex.split(
             "eval-answer --results-dir /x --benchmark-dir /y --configs b0 b1 b2 b3a b3 --output-dir /x/report"
         ))
+
+
+# --------------------------------------------------------------------------------------
+# Notebook 03: Fase 5.1 (verifier NLI, penilai klaim, baseline B2/B3a/B3)
+# --------------------------------------------------------------------------------------
+NOTEBOOK_03 = ROOT / "notebooks" / "colab" / "03_Phase5_Verifier_Judge.ipynb"
+
+
+class Phase5NotebookTest(unittest.TestCase):
+    def test_valid_and_parses_and_has_no_stored_outputs(self) -> None:
+        data = json.loads(NOTEBOOK_03.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+        self.assertGreaterEqual(len(code_cells), 10)
+        for index, cell in enumerate(code_cells):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_uses_pinned_models_dev_only_and_final_pipeline(self) -> None:
+        source = code_of(NOTEBOOK_03)
+        for needle in (
+            "DEFAULT_NLI_VERIFIER_MODEL",
+            "DEFAULT_NLI_JUDGE_MODEL",
+            "sentencepiece",
+            "judge-claims",
+            "--strict-context",
+            "--num-predict {NUM_PREDICT}",
+            "phase5a_summary.json",
+            "THRESHOLDS",
+            "kappa",
+        ):
+            self.assertIn(needle, source)
+        self.assertIn("DEV_SPLIT       = 'dev'", source)
+        self.assertNotRegex(source, r"--split\s+test")
+        self.assertNotRegex(source.lower(), r"(api[_-]?key|token|password)\s*=\s*['\"][^'\"]{8,}")
+
+    def test_commands_are_accepted_by_the_real_cli_parser(self) -> None:
+        from siram.cli import build_parser
+
+        parser = build_parser()
+        parser.parse_args(shlex.split(
+            "generate --config b3 --runs 3 --strategy section_aware --backend openai --api-base http://localhost:8000/v1 "
+            "--model qwen3-1.7b --split dev --num-ctx 12288 --num-predict 1024 --tokenizer Qwen/Qwen3-1.7B --strict-context"
+        ))
+        parser.parse_args(shlex.split("judge-claims --results-dir /x --configs b2 b3a b3 --device cuda"))
+        parser.parse_args(shlex.split(
+            "generate --config b4 --runs 3 --strategy section_aware --verifier nli --nli-threshold 0.6 "
+            "--nli-top-windows 6 --no-prune-answer --max-quote-chars 250 --backend openai "
+            "--api-base http://localhost:8000/v1 --model qwen3-1.7b --split dev"
+        ))
+
+
+NOTEBOOK_04 = Path(__file__).resolve().parents[1] / "notebooks" / "colab" / "04_Phase5_2_Adaptive_Calibration.ipynb"
+
+
+class Phase52NotebookTest(unittest.TestCase):
+    def test_valid_and_parses_and_has_no_stored_outputs(self) -> None:
+        data = json.loads(NOTEBOOK_04.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+        self.assertGreaterEqual(len(code_cells), 7)
+        for index, cell in enumerate(code_cells):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_probe_only_no_test_split_no_generation_server(self) -> None:
+        source = code_of(NOTEBOOK_04)
+        for needle in ("--probe-retrieval", "select_threshold", "phase5b_calibration.json", "max_easy_retry_rate=0.25"):
+            self.assertIn(needle, source)
+        self.assertIn("STRATEGIES      = ['section_aware']", source)
+        self.assertIn("for split in ('train', 'dev')", source)
+        self.assertNotRegex(source, r"--split\s+test")
+        self.assertNotIn("vllm serve", source)
+        self.assertNotRegex(source.lower(), r"(api[_-]?key|token|password)\s*=\s*['\"][^'\"]{8,}")
+
+    def test_probe_command_is_accepted_by_the_real_cli_parser(self) -> None:
+        from siram.cli import build_parser
+
+        parser = build_parser()
+        args = parser.parse_args(shlex.split(
+            "generate --config b4 --strategy section_aware --probe-retrieval --split train "
+            "--qdrant-url http://localhost:6333 --processed-dir /p --benchmark-dir /b "
+            "--embedding-model intfloat/multilingual-e5-small --reranker-model BAAI/bge-reranker-v2-m3 "
+            "--adaptive-max-retries 1 --planner entity --results-dir /r --probe-output /r/probe_train.jsonl"
+        ))
+        self.assertTrue(args.probe_retrieval)
+        self.assertEqual(args.planner, "entity")
+        self.assertEqual(args.adaptive_max_retries, 1)

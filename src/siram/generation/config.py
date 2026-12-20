@@ -212,16 +212,34 @@ class AdaptiveConfig:
     adalah ambang heuristik yang WAJIB dikalibrasi di split dev, bukan test.
     """
 
-    planner: str = "deterministic"
-    max_subqueries: int = 2
+    # 5.2: ``entity`` = planner deterministik berbasis leksikon korpus (nama MK, prodi, kode MK) yang tidak
+    # memecah nama MK pada kata "dan"; ``deterministic`` = pemecah klausa lama; ``llm`` = planner LLM;
+    # ``none`` = tanpa pemecahan (A6, kebijakan retrieval tetap).
+    planner: str = "entity"
+    max_subqueries: int = 3
     sufficiency_threshold: float = 0.5
-    max_retrieval_retries: int = 2
+    max_retrieval_retries: int = 1
     widen_factor: int = 2
     relax_filters_on_retry: bool = True
     use_verifier: bool = True
     claim_overlap_threshold: float = 0.5
     max_verify_repairs: int = 1
     force_abstain_on_fail: bool = True
+    # 5.1: ``verifier`` memilih verifier klaim. ``nli`` = verifier NLI independen (P9, default);
+    # ``lexical`` = overlap term lama (hanya untuk reproduksi). Ambang NLI WAJIB dikalibrasi di dev.
+    verifier: str = "nli"
+    nli_model: str = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+    nli_threshold: float = 0.5
+    nli_top_windows: int = 6
+    nli_window_sentences: int = 3
+    prune_answer: bool = True
+    max_quote_chars: int = 300
+    # 5.2: ``calibrated`` = bobot*mean_topN(rerank_prob) + (1-bobot)*cakupan_entitas; ``legacy`` = skor lama.
+    sufficiency: str = "calibrated"
+    sufficiency_rerank_weight: float = 0.6
+    sufficiency_top_n: int = 2
+    # 5.2: klaim yang menyebut nama MK/prodi harus didukung passage dengan nama MK/prodi yang sama.
+    check_attribution: bool = True
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -235,6 +253,17 @@ class AdaptiveConfig:
             "claim_overlap_threshold": self.claim_overlap_threshold,
             "max_verify_repairs": self.max_verify_repairs,
             "force_abstain_on_fail": self.force_abstain_on_fail,
+            "verifier": self.verifier,
+            "nli_model": self.nli_model,
+            "nli_threshold": self.nli_threshold,
+            "nli_top_windows": self.nli_top_windows,
+            "nli_window_sentences": self.nli_window_sentences,
+            "sufficiency": self.sufficiency,
+            "sufficiency_rerank_weight": self.sufficiency_rerank_weight,
+            "sufficiency_top_n": self.sufficiency_top_n,
+            "check_attribution": self.check_attribution,
+            "prune_answer": self.prune_answer,
+            "max_quote_chars": self.max_quote_chars,
         }
 
 

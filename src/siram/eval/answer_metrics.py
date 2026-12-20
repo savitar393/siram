@@ -301,6 +301,9 @@ def compute_headline(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     else:
         abstain_f1 = 2 * abstain_precision * abstain_recall / (abstain_precision + abstain_recall)
 
+    judged_sent = [r for r in rows if r.get("judged_sentences") is not None]
+    total_sent = sum(r["judged_sentences"] for r in judged_sent)
+    supported_sent = sum(r["judged_sentences_supported"] for r in judged_sent)
     judged = [r for r in rows if r.get("judged_claims") is not None]
     total_claims = sum(r["judged_claims"] for r in judged)
     supported_claims = sum(r["judged_supported"] for r in judged)
@@ -330,6 +333,11 @@ def compute_headline(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
             1.0 if r["judged_supported"] < r["judged_claims"] else 0.0
             for r in judged
             if r["judged_claims"] > 0
+        ),
+        # Kalimat jawaban yang dinilai penilai independen: mencegah klaim "dipangkas" tanpa memangkas
+        # isi answer (answer tetap bisa memuat pernyataan tak didukung walau claims bersih).
+        "Unsupported_Answer_Sentence_Rate": (
+            round(1.0 - supported_sent / total_sent, 4) if total_sent else None
         ),
         "n_judged_items": len(judged),
         "Valid_JSON_Rate": _mean_or_none(1.0 if r["valid"] else 0.0 for r in rows),
@@ -428,6 +436,11 @@ def evaluate_items(
         if judgement is not None and abstained is False:
             row["judged_claims"] = int(judgement[0])
             row["judged_supported"] = min(int(judgement[1]), int(judgement[0]))
+        sentence_fa = item.get("faithfulness_sentences")
+        if isinstance(sentence_fa, dict) and abstained is False:
+            n_sent = int(sentence_fa.get("n_claims") or 0)
+            row["judged_sentences"] = n_sent
+            row["judged_sentences_supported"] = min(int(sentence_fa.get("n_supported") or 0), n_sent)
 
         relevant = (qrels_map or {}).get(query_id)
         if relevant and answerability == "answerable":
@@ -607,6 +620,29 @@ def evaluate_items(
     return {"aggregate": aggregate, "per_item": per_item}
 
 
+def apply_judgements(items: List[Dict[str, Any]], judgements_path: Path) -> List[Dict[str, Any]]:
+    """Gabungkan ``judgements.jsonl`` (keluaran ``judge-claims``) ke item per ``query_id``.
+
+    Berkas ini ditulis penilai NLI independen, terpisah dari items.jsonl yang ditulis generator,
+    sehingga artefak generasi tidak pernah diubah oleh penilaian.
+    """
+    path = Path(judgements_path)
+    if not path.exists():
+        return items
+    by_query = {str(row.get("query_id")): row for row in read_jsonl(path)}
+    merged: List[Dict[str, Any]] = []
+    for item in items:
+        row = by_query.get(str(item.get("query_id")))
+        if row is not None:
+            item = dict(item)
+            if isinstance(row.get("faithfulness"), dict):
+                item["faithfulness"] = row["faithfulness"]
+            if isinstance(row.get("faithfulness_sentences"), dict):
+                item["faithfulness_sentences"] = row["faithfulness_sentences"]
+        merged.append(item)
+    return merged
+
+
 def evaluate_run_dir(
     run_dir: Path,
     gold_map: Optional[Dict[str, Dict[str, Any]]] = None,
@@ -623,6 +659,7 @@ def evaluate_run_dir(
     if not items_path.exists():
         raise FileNotFoundError(f"items.jsonl tidak ditemukan di '{run_dir}'.")
     items = read_jsonl(items_path)
+    items = apply_judgements(items, run_dir / "judgements.jsonl")
 
     if gold_map is None:
         if benchmark_file is None:
@@ -680,6 +717,7 @@ def aggregate_across_runs(run_metrics: Sequence[Dict[str, Any]]) -> Dict[str, An
                 "Temporal_Accuracy_Lenient",
                 "Temporal_ValidTime_Accuracy",
                 "Unsupported_Claim_Rate",
+                "Unsupported_Answer_Sentence_Rate",
                 "Valid_JSON_Rate",
             )
         ],
