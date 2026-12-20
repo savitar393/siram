@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+serving = ["fastapi>=0.115", "uvicorn>=0.30"]
 
 [project.scripts]
 siram = "siram.cli:main"

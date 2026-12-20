@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400" role="img" aria-labelledby="siram-logo-title siram-logo-desc">
+  <title id="siram-logo-title">SIRAM Vector Logo</title>
+  <desc id="siram-logo-desc">Modern minimalist blue-and-white vector logo for SIRAM (Sistem Informasi Rencana Akademik Mahasiswa), featuring an open academic book mark with a four-point AI retrieval spark.</desc>
+
+  <defs>
+    <linearGradient id="page-left-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+
+    <linearGradient id="page-right-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+
+    <linearGradient id="spark-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Clean White Artboard -->
+  <rect width="800" height="400" rx="24" fill="#FFFFFF"/>
+  <rect x="1" y="1" width="798" height="398" rx="23" fill="none" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Geometric Brand Mark: Structured RPS Pages + AI Retrieval Spark -->
+  <g transform="translate(108, 118)">
+    <!-- Secondary Corpus Layer (Back Pages) -->
+    <path d="M 73 48 C 57 38, 39 35, 26 37 L 26 44 C 40 42, 57 45, 73 55 Z" fill="#93C5FD"/>
+    <path d="M 87 48 C 103 38, 121 35, 134 37 L 134 44 C 120 42, 103 45, 87 55 Z" fill="#BFDBFE"/>
+
+    <!-- Left Page (Deep Academic Navy) -->
+    <path d="M 74 60 C 56 49, 34 47, 16 51 L 16 125 C 34 121, 56 124, 74 138 Z" fill="url(#page-left-grad)"/>
+
+    <!-- Right Page (Vibrant AI Cobalt) -->
+    <path d="M 86 60 C 104 49, 126 47, 144 51 L 144 125 C 126 121, 104 124, 86 138 Z" fill="url(#page-right-grad)"/>
+
+    <!-- Subtle Knowledge Structure Accent on Left Page -->
+    <rect x="30" y="74" width="28" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.88"/>
+    <rect x="30" y="87" width="20" height="5" rx="2.5" fill="#93C5FD" fill-opacity="0.9"/>
+    <rect x="30" y="100" width="24" height="5" rx="2.5" fill="#93C5FD" fill-opacity="0.65"/>
+
+    <!-- White Halo Behind Spark for Clean Negative-Space Separation -->
+    <path d="M 80 4 Q 83 28 107 31 Q 83 34 80 58 Q 77 34 53 31 Q 77 28 80 4 Z" fill="#FFFFFF"/>
+
+    <!-- 4-Point AI Retrieval Spark -->
+    <path d="M 80 10 Q 82.5 28.5 101 31 Q 82.5 33.5 80 52 Q 77.5 33.5 59 31 Q 77.5 28.5 80 10 Z" fill="url(#spark-grad)"/>
+  </g>
+
+  <!-- Brand Wordmark -->
+  <text x="292" y="212" font-family="'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="88" font-weight="800" letter-spacing="10" fill="#0F172A">SIRAM</text>
+
+  <!-- Subtitle -->
+  <text x="296" y="248" font-family="'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="600" letter-spacing="3.2" fill="#2563EB">SISTEM INFORMASI RENCANA AKADEMIK</text>
+</svg>

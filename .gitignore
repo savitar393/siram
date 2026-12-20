@@ -25,3 +25,5 @@ data/private/
 qdrant_data*/
 data/processed_*/
 data/embeddings_*/
+frontend/node_modules/
+frontend/dist/

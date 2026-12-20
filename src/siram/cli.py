@@ -721,7 +721,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             planner=args.planner,
             sufficiency=args.sufficiency,
             sufficiency_rerank_weight=args.sufficiency_rerank_weight,
-            check_attribution=not args.no_attribution_check,
+            check_attribution=bool(args.attribution_check and not args.no_attribution_check),
             sufficiency_threshold=args.adaptive_sufficiency_threshold,
             max_retrieval_retries=args.adaptive_max_retries,
             claim_overlap_threshold=args.claim_overlap_threshold,
@@ -1289,9 +1289,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Bobot rerank_prob pada skor kecukupan terkalibrasi (sisanya cakupan entitas)",
     )
     p_gen.add_argument(
+        "--attribution-check",
+        action="store_true",
+        help="Aktifkan pemeriksaan atribusi MK/prodi pada verifier NLI (default dibekukan False dari Fase 5.3 karena false rejection pada multi_hop)",
+    )
+    p_gen.add_argument(
         "--no-attribution-check",
         action="store_true",
-        help="Matikan pemeriksaan atribusi MK/prodi pada verifier NLI (untuk ablation)",
+        help="Matikan pemeriksaan atribusi MK/prodi pada verifier NLI (kompatibilitas mundur; sudah False secara default)",
     )
     p_gen.add_argument(
         "--probe-retrieval",

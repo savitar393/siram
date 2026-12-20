@@ -240,8 +240,14 @@ class AdaptiveConfig:
     sufficiency: str = "calibrated"
     sufficiency_rerank_weight: float = 0.6
     sufficiency_top_n: int = 2
-    # 5.2: klaim yang menyebut nama MK/prodi harus didukung passage dengan nama MK/prodi yang sama.
-    check_attribution: bool = True
+    # 5.3 (phase5c_summary.json, commit f99797fa):
+    # - A3 + I4: check_attribution=True menolak 26 unit (terutama kalimat komparatif multi_hop
+    #   yang menyebut 2 prodi dalam satu kalimat), mendorong multi_hop AbstRate 0,167 -> 0,583
+    #   dan menurunkan Composite -0,0626 (melewati batas noise band -0,04 Aturan 1).
+    # - b4_no_attr (verifier NLI tau=0,5 ON, check_attribution=False) memenuhi Aturan 1
+    #   (Composite 0,4767, delta -0,0322 dalam noise band; UnsupClaim 0,0185; FalseConf 0,000;
+    #   AbstRecall 1,000; Temporal 0,9167; OverAbst 0,111) -> dibekukan False sebagai default B4.
+    check_attribution: bool = False
 
     def as_dict(self) -> Dict[str, Any]:
         return {

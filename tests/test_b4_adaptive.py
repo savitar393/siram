@@ -73,7 +73,7 @@ class B4ConfigTest(unittest.TestCase):
         self.assertEqual(data["sufficiency_threshold"], 0.95)
         self.assertEqual(data["max_retrieval_retries"], 1)
         self.assertEqual(data["sufficiency"], "calibrated")
-        self.assertTrue(data["check_attribution"])
+        self.assertFalse(data["check_attribution"])
         self.assertTrue(data["use_verifier"])
 
 

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="siram-icon-title siram-icon-desc">
+  <title id="siram-icon-title">SIRAM App Icon</title>
+  <desc id="siram-icon-desc">Standalone square app icon and favicon mark for SIRAM, featuring the layered open academic book and four-point AI retrieval spark in blue and white.</desc>
+
+  <defs>
+    <linearGradient id="icon-page-left-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+
+    <linearGradient id="icon-page-right-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+
+    <linearGradient id="icon-spark-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App Icon Squircle Background -->
+  <rect width="512" height="512" rx="112" fill="#FFFFFF"/>
+  <rect x="2" y="2" width="508" height="508" rx="110" fill="none" stroke="#E2E8F0" stroke-width="3"/>
+
+  <!-- Centered Brand Mark (scaled 2.4x from 160x160 local space -> 384x384, centered in 512x512) -->
+  <g transform="translate(64, 72) scale(2.4)">
+    <!-- Secondary Corpus Layer (Back Pages) -->
+    <path d="M 73 48 C 57 38, 39 35, 26 37 L 26 44 C 40 42, 57 45, 73 55 Z" fill="#93C5FD"/>
+    <path d="M 87 48 C 103 38, 121 35, 134 37 L 134 44 C 120 42, 103 45, 87 55 Z" fill="#BFDBFE"/>
+
+    <!-- Left Page (Deep Academic Navy) -->
+    <path d="M 74 60 C 56 49, 34 47, 16 51 L 16 125 C 34 121, 56 124, 74 138 Z" fill="url(#icon-page-left-grad)"/>
+
+    <!-- Right Page (Vibrant AI Cobalt) -->
+    <path d="M 86 60 C 104 49, 126 47, 144 51 L 144 125 C 126 121, 104 124, 86 138 Z" fill="url(#icon-page-right-grad)"/>
+
+    <!-- Subtle Knowledge Structure Accent on Left Page -->
+    <rect x="30" y="74" width="28" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.88"/>
+    <rect x="30" y="87" width="20" height="5" rx="2.5" fill="#93C5FD" fill-opacity="0.9"/>
+    <rect x="30" y="100" width="24" height="5" rx="2.5" fill="#93C5FD" fill-opacity="0.65"/>
+
+    <!-- White Halo Behind Spark for Clean Negative-Space Separation -->
+    <path d="M 80 4 Q 83 28 107 31 Q 83 34 80 58 Q 77 34 53 31 Q 77 28 80 4 Z" fill="#FFFFFF"/>
+
+    <!-- 4-Point AI Retrieval Spark -->
+    <path d="M 80 10 Q 82.5 28.5 101 31 Q 82.5 33.5 80 52 Q 77.5 33.5 59 31 Q 77.5 28.5 80 10 Z" fill="url(#icon-spark-grad)"/>
+  </g>
+</svg>

@@ -1052,6 +1052,37 @@ Ditetapkan **sebelum** angka Fase 5.3 terlihat, dijalankan melalui `notebooks/co
 4. **Pembanding dan noise band:** dibandingkan terhadap B3 `phase5a` (`Composite=0,5082`, `Answerable_F1=0,3721`, `AbstRecall=0,9167`, `Unsupported_Claim_Rate=0,1116`, `Unsupported_Answer_Sentence_Rate=0,2897`). Selisih Composite `< 0,04` dianggap berada dalam noise nondeterminisme vLLM di `dev` (`<= 0,037`).
 5. **Gerbang teknis:** `valid_rate >= 0,95` dan `trunc_rate <= 0,05` pada tiga varian inti (`b4_full`, `b4_noverifier`, `b4_fixed`), nol overflow/prompt-truncated/json-unenforced, `model_digest` identik lintas varian, serta `easy retry_rate <= 0,25` pada `b4_full` untuk menutup G7 secara end-to-end.
 
+#### V. Hasil Colab Fase 5.3: B4 end-to-end, Ablation A3, A6, dan I4 (`phase5c_summary.json`, 2026-12-20; Fase 5 ditutup)
+
+Dijalankan melalui `notebooks/colab/05_Phase5_3_B4_A3_A6.ipynb` di Colab L4 BF16 (vLLM `0.35.0`, `max_model_len=12288`, `num_predict=1024`, `model_digest=f1c07b004e3a8d566c34b265f92b6c31`, provenance `git_commit=f99797fa4e0cf1c3a5f0e71f64c22aae68836e0f`, `hf_artifacts=ratama/siram-v1-1-artifacts@af07362b971d31810c8f75bc1e198de7c78ad027`, split **dev saja** 16 query × 3 run = 48 item-run per varian).
+
+**Seluruh 7 gerbang teknis lulus 100%:** pada ke-6 varian (`288` item-run total), `valid_rate = 1,000`, `trunc_rate = 0,0208` (1/48 `<= 5%`), `n_overflow = 0`, `n_ptrunc = 0`, `n_unenf = 0`, digest model identik, serta `easy retry_rate = 0,000 <= 0,25` pada `b4_full` dan `b4_no_attr`.
+
+**Tabel ringkasan metrik dev (penilai klaim independen `xlm-roberta-large-xnli@b227ee84`):**
+
+| Varian | F1 (Ans) | Composite | AbstRecall | OverAbst | FalseConf | Temporal | UnsupClaim | UnsupSent | `n_v_abstain` | `n_attr_rej` | MeanTok | MeanS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| B3 (`phase5a` acuan) | 0,3721 | 0,5082 | 0,9167 | - | - | - | 0,1116 | 0,2897 | 0 | 0 | - | - |
+| `b4_noverifier` (A3 OFF) | 0,3729 | 0,5089 | 0,9167 | 0,0000 | 0,0833 | 0,7500 | 0,0997 | 0,2811 | 0 | 0 | 10.096,6 | 12,37 |
+| **`b4_no_attr` (B4 final beku)** | **0,3023** | **0,4767** | **1,0000** | **0,1111** | **0,0000** | **0,9167** | **0,0185** | **0,2355** | **5** | **0** | **11.229,2** | **13,33** |
+| `b4_full` (NLI + Attr ON, tau=0,5) | 0,2617 | 0,4463 | 1,0000 | 0,2500 | 0,0000 | 0,9167 | 0,0222 | 0,2422 | 10 | 26 | 12.304,8 | 14,76 |
+| `b4_fixed` (A6 OFF, NLI+Attr ON) | 0,2613 | 0,4460 | 1,0000 | 0,2500 | 0,0000 | 0,9167 | 0,0222 | 0,2184 | 10 | 28 | 12.518,2 | 14,53 |
+| `b4_tau03` (Sensitivitas tau=0,3) | 0,2820 | 0,4615 | 1,0000 | 0,2500 | 0,0000 | 0,9167 | 0,0741 | 0,2222 | 10 | 33 | 12.520,2 | 15,17 |
+| `b4_tau07` (Sensitivitas tau=0,7) | 0,2375 | 0,4281 | 1,0000 | 0,2500 | 0,0000 | 0,9167 | 0,0000 | 0,2505 | 10 | 24 | 12.520,2 | 15,17 |
+
+**Analisis dan keputusan sesuai aturan pra-eksekusi (§9.11 U):**
+1. **A3 + I4 (`check_attribution` dibekukan `False`, B4 final = `b4_no_attr`):**
+   - Masalah v1 pada `easy` teratasi penuh (`easy F1 = 0,3844`, `AbstRate = 0,000`, `RetryRate = 0,000`). Verifier NLI menurunkan `Unsupported_Claim_Rate` sekitar 81% (`0,0997` ke `0,0185`), menaikkan `AbstRecall` (`0,9167` ke `1,0000`), menekan `FalseConf` ke `0,0000`, dan menaikkan `Temporal_Accuracy` (`0,7500` ke `0,9167`).
+   - Namun pada `b4_full` (`check_attribution=True`), pemeriksaan atribusi menolak **26 unit** dan mendorong `multi_hop AbstRate` dari `0,1667` ke `0,5833` (7/12 item-run), sehingga `Composite` turun `-0,0626` terhadap `b4_noverifier` (melampaui batas noise band `-0,04` pada Aturan 1). Penyebab strukturalnya: kalimat komparatif `multi_hop` menyebut dua prodi/MK sekaligus dalam satu kalimat, sedangkan `check_attribution` hanya memeriksa terhadap satu jendela passage terbaik (satu prodi).
+   - Varian **`b4_no_attr` (verifier NLI `tau=0,5` ON, `check_attribution=False`)** memenuhi Aturan 1 (`Composite = 0,4767`, `delta = -0,0322` terhadap `b4_noverifier` dan `-0,0315` terhadap B3 `phase5a`, berada di dalam noise band `-0,04`) dengan `UnsupClaim = 0,0185`, `UnsupSent = 0,2355`, `OverAbst = 0,1111`, serta lebih hemat `1.075,6` token dan `1,43` detik per query.
+   - **Keputusan disetujui pemilik (2026-12-20):** default `AdaptiveConfig.check_attribution` dan CLI `--attribution-check` dibekukan menjadi **`False`** (`src/siram/generation/config.py`, `src/siram/cli.py`); `check_attribution` tetap dapat diaktifkan lewat `--attribution-check` untuk reproduksi ablasi I4, dan batasan kalimat komparatif dicatat di Error Analysis BAB V.
+2. **A6 (Adaptive Retrieval Policy `b4_full` vs `b4_fixed`):**
+   - Routing retry per slice berjalan sesuai rancangan: `easy = 0,00`, `temporal_conflict = 0,00`, `multi_hop = 0,50` (dalam rentang 30 sampai 50%), `unanswerable = 1,00`, total `retry_rate = 0,375`.
+   - Selisih kualitas pada dev datar (`Composite +0,0003`: `0,4463` vs `0,4460`; `F1 +0,0004`) dengan tambahan latensi kecil `+0,23` detik (`+1,72` detik pada `unanswerable`) karena B3 `section_aware` sudah mencapai `Recall@10 = 1,000` pada 12 query answerable dev. `max_retrieval_retries = 1` dipertahankan untuk menguji apakah retry membantu pada 17 query `multi_hop` di split `test` terkunci.
+3. **Sensitivitas ambang NLI (`0,3` / `0,5` / `0,7`):**
+   - Trade-off monoton bersih: `UnsupClaim` `0,0741 -> 0,0222 -> 0,0000` dengan `F1` `0,2820 -> 0,2617 -> 0,2375`; `tau = 0,5` tetap dikunci pada titik tekuk kurva.
+4. **Konfigurasi B4 Final (Gerbang G7 = Hijau):** `strategy=section_aware`, `planner=none`, `sufficiency=calibrated`, `sufficiency_threshold=0,95`, `max_retrieval_retries=1`, `verifier=nli` (`mDeBERTa-v3@b5113eb3`), `nli_threshold=0,5`, `check_attribution=False`, `prune_answer=True`, `max_verify_repairs=1`, `max_quote_chars=300`.
+
 ## 10. Tata Kelola yang Dituntut `NLP_IR.pdf` §1 tetapi Belum Ada (Ditambahkan di Putaran 2)
 
 `NLP_IR.pdf` §1 menyebut implementasi *prompt registry*, *versioning*, *observability*, *evaluation harness*, *hallucination audit*, *privasi dan fairness*, serta *pertanggungjawaban individu*. Berikut cara memenuhinya tanpa menambah banyak komputasi.
@@ -1091,9 +1122,9 @@ Jangan menjalankan satu run `test` resmi sampai seluruh butir ini hijau. Setiap 
 | G2 | Filter query-side menggantikan `record["filters"]` | Uji unit: 7 query multi-hop → `filters={}`; tidak ada pembacaan `filters` dari benchmark di jalur retrieval | **Hijau** (Qdrant nyata, Colab L4, 2026-12-20: 8/8 query single-scope berfilter, 0/4 multi-hop; §9.11 Q) |
 | G3 | Metrik tunggal sudah diperbaiki (P12, P13) | Uji unit: oracle jawaban gold `Answerable F1 = 1.0`; abstain benar pada `unanswerable` = skor penuh di Composite; `nDCG@10 ≤ 1.0` pada 304 qrels; `fixed_*` ≠ 0 | Lulus tes lokal untuk IR (P13) dan jawaban (P12); penilai klaim independen siap (§9.11 R), angka `Unsupported_Claim_Rate` menunggu penilai NLI (Fase 5) |
 | G4 | PII scrubber aktif di teks, payload, dan path | Pemindaian regex NIP 18-digit/email pada seluruh chunk = 0 | **Hijau** (laptop dan Colab; §9.11 J) |
-| G5 | Satu model, satu runtime untuk B0–B6 | Manifest berisi revisi model, versi vLLM, dtype yang sama pada semua config | Sebagian: B0 sampai B3 dev lulus (vLLM 0.35.0, BF16, revisi `70d244cc…`, digest sama, lock vLLM lengkap; §9.11 Q); B4 sampai B6 belum |
-| G6 | B1 dan B2 memakai preset resmi | B1: few-shot train-only; B2: dense + `fixed_large` + filter OFF + rerank OFF | Lulus tes lokal (§9.11 H); efek ke keluaran model menunggu Fase 3–4 |
-| G7 | Parameter B4 dikalibrasi di `dev` dan dibekukan | `retry_rate` pada `easy` ≈ 0 dan pada multi-hop/temporal 30–50%; ambang NLI dan sufficiency tersimpan | Sebagian (kalibrasi 5.2b lulus: `sufficiency_threshold=0,95`, `planner="none"`, `nli_threshold=0,5` dibekukan; konfirmasi dev `easy retry=0,00`, `multi_hop=0,25`, `unanswerable=1,00`; §9.11 T). Menunggu verifikasi end-to-end A3 & A6 di Fase 5.3 |
+| G5 | Satu model, satu runtime untuk B0–B6 | Manifest berisi revisi model, versi vLLM, dtype yang sama pada semua config | Sebagian: B0 sampai B4 dev lulus (vLLM 0.35.0, BF16, revisi `70d244cc…`, digest identik `f1c07b00…`, lock vLLM lengkap; §9.11 Q & V); B5 dan B6 belum |
+| G6 | B1 dan B2 memakai preset resmi | B1: few-shot train-only; B2: dense + `fixed_large` + filter OFF + rerank OFF | Lulus tes lokal (§9.11 H) dan terverifikasi pada run dev Fase 4 dan 5.1 |
+| G7 | Parameter B4 dikalibrasi di `dev` dan dibekukan | `retry_rate` pada `easy` ≈ 0 dan pada multi-hop/temporal 30–50%; ambang NLI dan sufficiency tersimpan | **Hijau** (Fase 5.2b + 5.3 lulus 7/7 gerbang; parameter B4 final dibekukan: `section_aware`, `planner=none`, `sufficiency_threshold=0,95`, `max_retries=1`, `verifier=nli`, `nli_threshold=0,5`, `check_attribution=False`; dev `easy retry=0,00`, `multi_hop retry=0,50`, `UnsupClaim=0,0185`, `FalseConf=0,000`, `Composite=0,4767`; §9.11 T & V) |
 | G8 | Konfigurasi B5 dipilih di `dev` (§4.5) dan di-hash | Semua varian screening tercatat; hash konfigurasi dibekukan | Belum |
 | G9 | Benchmark v1.1 atau Limitations tertulis | `CHANGELOG_v1.1.md` + SHA-256 baru, atau paragraf keterbatasan (13 pooling gap, 10 gold ter-concat, 5 unanswerable `rel=1`) | Sebagian: benchmark v1.1 + `CHANGELOG_v1.1.md` + SHA-256 ada; paragraf Limitations di laporan belum ditulis |
 | G10 | Red-team fixture ≥20 dan prompt registry terisi | `redteam_suite_20.jsonl`, `prompts/registry.yaml` | Sebagian: `prompts/registry.yaml` terisi (§9.11 H); red-team fixture belum |

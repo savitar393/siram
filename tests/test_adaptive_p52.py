@@ -419,19 +419,31 @@ class CliFlagsTest(unittest.TestCase):
         out = subprocess.run(
             [sys.executable, "-m", "siram", "generate", "--help"], capture_output=True, text=True, check=True
         ).stdout
-        for flag in ("--probe-retrieval", "--sufficiency", "--no-attribution-check", "--sufficiency-rerank-weight"):
+        for flag in (
+            "--probe-retrieval",
+            "--sufficiency",
+            "--attribution-check",
+            "--no-attribution-check",
+            "--sufficiency-rerank-weight",
+        ):
             self.assertIn(flag, out)
 
     def test_cli_defaults_match_frozen_phase52b_calibration(self) -> None:
         from siram.cli import build_parser
 
-        args = build_parser().parse_args(["generate", "--config", "b4", "--strategy", "section_aware"])
+        parser = build_parser()
+        args = parser.parse_args(["generate", "--config", "b4", "--strategy", "section_aware"])
         self.assertEqual(args.planner, "none")
         self.assertAlmostEqual(args.adaptive_sufficiency_threshold, 0.95)
         self.assertEqual(args.adaptive_max_retries, 1)
         self.assertEqual(args.sufficiency, "calibrated")
         self.assertEqual(args.verifier, "nli")
         self.assertAlmostEqual(args.nli_threshold, 0.5)
+        self.assertFalse(args.attribution_check)
+        opt_in = parser.parse_args(
+            ["generate", "--config", "b4", "--strategy", "section_aware", "--attribution-check"]
+        )
+        self.assertTrue(opt_in.attribution_check)
 
 
 if __name__ == "__main__":
