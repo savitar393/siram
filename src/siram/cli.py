@@ -1272,8 +1272,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--planner",
         type=str,
         choices=["entity", "deterministic", "llm", "none"],
-        default="entity",
-        help="Cara query planner B4 (default: entity = berbasis leksikon korpus; llm = planner LLM; none = tanpa pemecahan, untuk A6 kebijakan tetap)",
+        default="none",
+        help="Cara query planner B4 (default dibekukan 5.2b: none karena entity menurunkan recall@5 dev multi_hop; entity/llm/deterministic tersedia untuk ablasi)",
     )
     p_gen.add_argument(
         "--sufficiency",
@@ -1313,8 +1313,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument(
         "--adaptive-sufficiency-threshold",
         type=float,
-        default=0.5,
-        help="Ambang skor kecukupan bukti B4 (kalibrasi di dev)",
+        default=0.95,
+        help="Ambang skor kecukupan bukti B4 (dibekukan dari kalibrasi train 5.2b: 0.95, konfirmasi dev easy retry 0.00)",
     )
     p_gen.add_argument(
         "--claim-overlap-threshold",

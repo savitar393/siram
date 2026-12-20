@@ -479,3 +479,156 @@ class ColabBootstrapTest(unittest.TestCase):
         prov = self.mod.git_provenance(ROOT)
         self.assertGreaterEqual(len(prov["git_commit"]), 12)
         self.assertTrue(bool(prov["git_branch"]))
+
+
+# --------------------------------------------------------------------------------------
+# Notebook 05: Fase 5.3 (B4 end-to-end, Ablation A3 Verifier, Ablation A6 Adaptive Policy)
+# --------------------------------------------------------------------------------------
+NOTEBOOK_05 = ROOT / "notebooks" / "colab" / "05_Phase5_3_B4_A3_A6.ipynb"
+
+
+class Phase53NotebookTest(unittest.TestCase):
+    def test_valid_and_parses_and_has_no_stored_outputs(self) -> None:
+        data = json.loads(NOTEBOOK_05.read_text(encoding="utf-8"))
+        self.assertEqual(data["nbformat"], 4)
+        code_cells = [c for c in data["cells"] if c["cell_type"] == "code"]
+        self.assertGreaterEqual(len(code_cells), 11)
+        for index, cell in enumerate(code_cells):
+            with self.subTest(cell=index):
+                ast.parse("".join(cell["source"]))
+                self.assertIsNone(cell["execution_count"])
+                self.assertEqual(cell["outputs"], [])
+
+    def test_pins_and_frozen_b4_defaults_match_the_code(self) -> None:
+        from siram.config import DEFAULT_EMBEDDING_MODEL, DEFAULT_RERANKER_MODEL, GENERATOR_MODEL_PROFILES
+        from siram.generation.config import DEFAULT_NUM_CTX, AdaptiveConfig
+
+        source = code_of(NOTEBOOK_05)
+        profile = GENERATOR_MODEL_PROFILES["Qwen/Qwen3-1.7B"]
+        adaptive = AdaptiveConfig()
+        self.assertIn(f"MODEL_REV                 = '{profile['revision']}'", source)
+        self.assertIn(f"SERVED                    = '{profile['served_name']}'", source)
+        self.assertIn("VLLM_VERSION_PIN          = '0.35.0'", source)
+        self.assertIn(f"MAX_MODEL_LEN             = {DEFAULT_NUM_CTX}", source)
+        self.assertIn(f"EMBEDDING_MODEL = '{DEFAULT_EMBEDDING_MODEL}'", source)
+        self.assertIn(f"RERANKER_MODEL  = '{DEFAULT_RERANKER_MODEL}'", source)
+        self.assertIn("EXPECTED_B1_PROMPT_TOKENS = 1486", source)
+        self.assertIn(f"FROZEN_PLANNER       = '{adaptive.planner}'", source)
+        self.assertIn(f"FROZEN_SUF_THRESHOLD = {adaptive.sufficiency_threshold}", source)
+        self.assertIn(f"FROZEN_NLI_THRESHOLD = {adaptive.nli_threshold}", source)
+        self.assertIn(f"FROZEN_MAX_RETRIES   = {adaptive.max_retrieval_retries}", source)
+        self.assertIn("DEFAULT_NLI_VERIFIER_MODEL", source)
+        self.assertIn("DEFAULT_NLI_JUDGE_MODEL", source)
+
+    def test_uses_github_and_pinned_hf_artifacts_without_repo_zip(self) -> None:
+        source = code_of(NOTEBOOK_05)
+        for needle in (
+            "https://github.com/savitar393/siram.git",
+            "ratama/siram-v1-1-artifacts",
+            "af07362b971d31810c8f75bc1e198de7c78ad027",
+            "colab_bootstrap",
+            "download_hf_artifacts",
+            "ensure_qdrant_running",
+            "rebuild_and_verify_chunks",
+            "git_provenance",
+        ):
+            self.assertIn(needle, source)
+        self.assertNotIn("siram_repo.zip", source)
+
+    def test_every_gate_ablation_and_dev_only_guard_is_present(self) -> None:
+        source = code_of(NOTEBOOK_05)
+        for needle in (
+            "DEV_SPLIT            = 'dev'",
+            "VRAM_GB >= 20",
+            "is_bf16_supported",
+            "server_context_limit",
+            "b4_full",
+            "b4_noverifier",
+            "b4_fixed",
+            "b4_tau03",
+            "b4_tau07",
+            "b4_no_attr",
+            "--no-verifier",
+            "--adaptive-max-retries 0",
+            "--no-attribution-check",
+            "--strict-context",
+            "--resume",
+            "judge-claims",
+            "eval-answer",
+            "A3_DELTA",
+            "A6_DELTA",
+            "ATTR_DELTA",
+            "phase5c_summary.json",
+            "no_context_overflow_risk",
+            "no_prompt_truncated",
+            "json_enforced_on_every_call",
+            "same_model_digest_all_variants",
+            "g7_easy_retry_b4_full_le_0.25",
+        ):
+            self.assertIn(needle, source)
+        self.assertNotRegex(source, r"--split\s+test")
+        self.assertNotRegex(source.lower(), r"(api[_-]?key|token|password)\s*=\s*['\"][^'\"]{8,}")
+        self.assertNotIn("hf_", source.split("MODEL_REV")[0])
+
+    def test_phase53_commands_are_accepted_by_the_real_cli_parser(self) -> None:
+        from siram.cli import build_parser
+
+        parser = build_parser()
+        common = (
+            "--config b4 --runs 3 --strategy section_aware --split dev "
+            "--backend openai --api-base http://localhost:8000/v1 --model qwen3-1.7b "
+            "--qdrant-url http://localhost:6333 --processed-dir /p --benchmark-dir /b "
+            "--embedding-model intfloat/multilingual-e5-small --reranker-model BAAI/bge-reranker-v2-m3 "
+            "--num-ctx 12288 --num-predict 1024 --tokenizer Qwen/Qwen3-1.7B --tokenizer-download "
+            "--strict-context --no-progress --resume --results-dir /r"
+        )
+        full = parser.parse_args(
+            shlex.split(
+                f"generate {common} --planner none --adaptive-max-retries 1 "
+                "--adaptive-sufficiency-threshold 0.95 --verifier nli --nli-threshold 0.5 --nli-device cuda"
+            )
+        )
+        self.assertEqual((full.planner, full.adaptive_max_retries, full.adaptive_sufficiency_threshold), ("none", 1, 0.95))
+        self.assertEqual((full.verifier, full.nli_threshold, full.no_verifier, full.no_attribution_check), ("nli", 0.5, False, False))
+
+        nover = parser.parse_args(
+            shlex.split(
+                f"generate {common} --planner none --adaptive-max-retries 1 "
+                "--adaptive-sufficiency-threshold 0.95 --no-verifier"
+            )
+        )
+        self.assertTrue(nover.no_verifier)
+
+        fixed = parser.parse_args(
+            shlex.split(
+                f"generate {common} --planner none --adaptive-max-retries 0 "
+                "--verifier nli --nli-threshold 0.5 --nli-device cuda"
+            )
+        )
+        self.assertEqual(fixed.adaptive_max_retries, 0)
+
+        tau03 = parser.parse_args(
+            shlex.split(
+                f"generate {common} --planner none --adaptive-max-retries 1 "
+                "--adaptive-sufficiency-threshold 0.95 --verifier nli --nli-threshold 0.3 --nli-device cuda"
+            )
+        )
+        tau07 = parser.parse_args(
+            shlex.split(
+                f"generate {common} --planner none --adaptive-max-retries 1 "
+                "--adaptive-sufficiency-threshold 0.95 --verifier nli --nli-threshold 0.7 --nli-device cuda"
+            )
+        )
+        self.assertEqual((tau03.nli_threshold, tau07.nli_threshold), (0.3, 0.7))
+
+        no_attr = parser.parse_args(
+            shlex.split(
+                f"generate {common} --planner none --adaptive-max-retries 1 "
+                "--adaptive-sufficiency-threshold 0.95 --verifier nli --nli-threshold 0.5 --nli-device cuda "
+                "--no-attribution-check"
+            )
+        )
+        self.assertTrue(no_attr.no_attribution_check)
+
+        parser.parse_args(shlex.split("judge-claims --results-dir /r --configs b4 --device cuda"))
+        parser.parse_args(shlex.split("eval-answer --results-dir /r --benchmark-dir /b --configs b4 --output-dir /r/report"))

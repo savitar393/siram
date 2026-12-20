@@ -422,6 +422,17 @@ class CliFlagsTest(unittest.TestCase):
         for flag in ("--probe-retrieval", "--sufficiency", "--no-attribution-check", "--sufficiency-rerank-weight"):
             self.assertIn(flag, out)
 
+    def test_cli_defaults_match_frozen_phase52b_calibration(self) -> None:
+        from siram.cli import build_parser
+
+        args = build_parser().parse_args(["generate", "--config", "b4", "--strategy", "section_aware"])
+        self.assertEqual(args.planner, "none")
+        self.assertAlmostEqual(args.adaptive_sufficiency_threshold, 0.95)
+        self.assertEqual(args.adaptive_max_retries, 1)
+        self.assertEqual(args.sufficiency, "calibrated")
+        self.assertEqual(args.verifier, "nli")
+        self.assertAlmostEqual(args.nli_threshold, 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

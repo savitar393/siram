@@ -69,7 +69,8 @@ class B4ConfigTest(unittest.TestCase):
 
     def test_adaptive_config_defaults_are_recorded(self) -> None:
         data = AdaptiveConfig().as_dict()
-        self.assertEqual(data["planner"], "entity")
+        self.assertEqual(data["planner"], "none")
+        self.assertEqual(data["sufficiency_threshold"], 0.95)
         self.assertEqual(data["max_retrieval_retries"], 1)
         self.assertEqual(data["sufficiency"], "calibrated")
         self.assertTrue(data["check_attribution"])

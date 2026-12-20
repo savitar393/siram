@@ -212,12 +212,14 @@ class AdaptiveConfig:
     adalah ambang heuristik yang WAJIB dikalibrasi di split dev, bukan test.
     """
 
-    # 5.2: ``entity`` = planner deterministik berbasis leksikon korpus (nama MK, prodi, kode MK) yang tidak
-    # memecah nama MK pada kata "dan"; ``deterministic`` = pemecah klausa lama; ``llm`` = planner LLM;
-    # ``none`` = tanpa pemecahan (A6, kebijakan retrieval tetap).
-    planner: str = "entity"
+    # 5.2b (phase5b_calibration.json, commit bbca891d):
+    # - Aturan 5 (planner): entity menurunkan recall@5 gabungan train+dev (0,847 vs 0,882 fixed B3;
+    #   dev multi_hop turun 0,875 -> 0,667) -> planner B4 dibekukan ke ``none`` (retry tetap aktif).
+    # - Aturan 3-4 (ambang): dipilih di train (maks dengan easy retry <= 0,25) = 0,95; dikonfirmasi
+    #   di dev (easy retry 0,00; temporal 0,00; multi_hop 0,25; unanswerable 1,00).
+    planner: str = "none"
     max_subqueries: int = 3
-    sufficiency_threshold: float = 0.5
+    sufficiency_threshold: float = 0.95
     max_retrieval_retries: int = 1
     widen_factor: int = 2
     relax_filters_on_retry: bool = True

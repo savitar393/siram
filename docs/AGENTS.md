@@ -35,4 +35,4 @@ Selalu pakai path absolut (direktori kerja shell bisa berpindah antara `projek/`
 - Dokumentasikan keputusan dan hasil di `docs/DESAIN_EKSPERIMEN_COLAB_PRO.md` §9.11 (bagian status berikutnya: Q, R, ...).
 
 ## Status singkat
-Fase 1 sampai 4 selesai (desain §9.11 Q). **Fase 5.1 selesai** (verifier NLI + penilai klaim; hasil Colab dan validasi di §9.11 S1/S1b). **Fase 5.2 selesai lokal** (planner entitas, kecukupan terkalibrasi, retry 1×, atribusi MK/prodi, probe kalibrasi; §9.11 S2); berikutnya notebook `04_Phase5_2_Adaptive_Calibration.ipynb` di Colab (retrieval saja), lalu 5.3 (B4 end-to-end, A3, A6). Rincian dan langkah berikutnya di `docs/PANDUAN_LANJUT_FASE5_DST.md`.
+Fase 1 sampai 4 selesai (desain §9.11 Q). **Fase 5.1 selesai** (verifier NLI + penilai klaim; hasil Colab dan validasi di §9.11 S1/S1b). **Fase 5.2b selesai** (kalibrasi NB04 di Colab; `planner="none"` dan `sufficiency_threshold=0,95` dibekukan, `dev easy retry=0,00`; §9.11 T); **berikutnya Fase 5.3** (`05_Phase5_3_B4_A3_A6.ipynb`: B4 end-to-end, A3, A6 di Colab L4). Rincian di `docs/PANDUAN_LANJUT_FASE5_DST.md`.
