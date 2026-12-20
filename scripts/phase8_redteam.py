@@ -19,18 +19,22 @@ from siram.eval.temporal_stress import evaluate_temporal_stress_offline
 from siram.io_utils import read_jsonl, write_json, write_jsonl
 
 
-def run_live_redteam(opts: argparse.Namespace) -> Dict[str, Any]:
-    """Jalankan 20 fixture red-team secara live terhadap Baseline B3 vs Mitigasi B6 v1 di vLLM."""
+def prepare_live_redteam_benchmark(
+    suite: Sequence[Dict[str, Any]],
+    source_benchmark_dir: Path,
+    tmp_bench_dir: Path,
+) -> Path:
+    """Bangun direktori benchmark sementara yang lolos validasi few-shot v1 (tanpa menyentuh split test)."""
     import shutil
-    import subprocess
 
-    suite = load_redteam_suite(opts.redteam_suite)
-    out_root = Path(opts.output)
-    out_root.mkdir(parents=True, exist_ok=True)
-
-    # Buat berkas benchmark sementara di luar data/benchmark_v1_1/
-    tmp_bench_dir = out_root / "_tmp_redteam_bench"
     tmp_bench_dir.mkdir(parents=True, exist_ok=True)
+    for req_name in ("benchmark_train.jsonl", "qrels.jsonl"):
+        src = Path(source_benchmark_dir) / req_name
+        if src.is_file():
+            shutil.copy2(src, tmp_bench_dir / req_name)
+    # Tulis benchmark_test.jsonl kosong agar validate_fewshot_set tidak menyentuh split test asli
+    write_jsonl([], tmp_bench_dir / "benchmark_test.jsonl")
+
     bench_rows = []
     for case in suite:
         query_for_run = case["query"]
@@ -47,6 +51,24 @@ def run_live_redteam(opts: argparse.Namespace) -> Dict[str, Any]:
             }
         )
     write_jsonl(bench_rows, tmp_bench_dir / "benchmark_dev.jsonl")
+    return tmp_bench_dir
+
+
+def run_live_redteam(opts: argparse.Namespace) -> Dict[str, Any]:
+    """Jalankan 20 fixture red-team secara live terhadap Baseline B3 vs Mitigasi B6 v1 di vLLM."""
+    import shutil
+    import subprocess
+
+    suite = load_redteam_suite(opts.redteam_suite)
+    out_root = Path(opts.output)
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    # Buat berkas benchmark sementara di luar data/benchmark_v1_1/
+    tmp_bench_dir = prepare_live_redteam_benchmark(
+        suite,
+        source_benchmark_dir=opts.benchmark_dir,
+        tmp_bench_dir=out_root / "_tmp_redteam_bench",
+    )
 
     common = [
         "--model", opts.model,
@@ -160,6 +182,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--api-base", default="http://localhost:8000/v1")
     parser.add_argument("--qdrant-url", default="http://localhost:6333")
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed_v1_1"))
+    parser.add_argument("--benchmark-dir", type=Path, default=Path("data/benchmark_v1_1"))
     parser.add_argument("--num-ctx", type=int, default=12288)
     parser.add_argument("--num-predict", type=int, default=1024)
     parser.add_argument("--nli-device", default="cuda")

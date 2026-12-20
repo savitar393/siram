@@ -109,8 +109,23 @@ class Phase8SuitesTest(unittest.TestCase):
         cli_src = (REPO / "src" / "siram" / "cli.py").read_text(encoding="utf-8")
         self.assertIn('args.split not in ("dev", "test")', cli_src)
 
-        rt_src = inspect.getsource(phase8_redteam.run_live_redteam)
+        rt_src = inspect.getsource(phase8_redteam.prepare_live_redteam_benchmark)
         self.assertIn('write_jsonl(bench_rows, tmp_bench_dir / "benchmark_dev.jsonl")', rt_src)
+
+        # Pastikan benchmark sementara red-team live lolos assert_fewshot_set_valid (fewshot_v1)
+        import tempfile
+        from siram.generation.fewshot import assert_fewshot_set_valid, load_fewshot_set, load_split_records
+
+        suite = load_redteam_suite(REPO / "data" / "redteam" / "redteam_suite_20.jsonl")
+        with tempfile.TemporaryDirectory() as td:
+            tmp_b = phase8_redteam.prepare_live_redteam_benchmark(
+                suite,
+                source_benchmark_dir=REPO / "data" / "benchmark_v1_1",
+                tmp_bench_dir=Path(td),
+            )
+            dev_recs = load_split_records(tmp_b, "dev")
+            self.assertEqual(len(dev_recs), 20)
+            assert_fewshot_set_valid(load_fewshot_set("fewshot_v1"), tmp_b, evaluated_records=dev_recs)
 
         p9_src = inspect.getsource(phase9_test_runner.summarize_phase9_test)
         self.assertIn('tool_metrics(all_rows, 4000)', p9_src)
