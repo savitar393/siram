@@ -19,12 +19,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from siram.generation.config import split_path
+from siram.generation.config import CONFIG_PROMPTS, DEFAULT_MAX_CHARS_PER_PASSAGE, split_path
 from siram.generation.prompts import build_messages
 from siram.generation.rag import RetrievedPassage, build_context
 from siram.io_utils import read_jsonl
 
-B5_PROMPT_ID = "b2_naive_rag@v2"
+# A4: prompt training B5 harus persis prompt inferensi B4, termasuk awalan few-shot-nya.
+B5_PROMPT_ID = CONFIG_PROMPTS["b4"]
 MAX_QUOTE_CHARS = 300
 MAX_CLAIMS = 8
 
@@ -350,7 +351,7 @@ def build_training_example(
     target: Dict[str, Any],
     *,
     source: str,
-    max_chars_per_passage: int = 1200,
+    max_chars_per_passage: int = DEFAULT_MAX_CHARS_PER_PASSAGE,
     extra_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Susun satu baris training dengan format chat yang sama dengan B4."""

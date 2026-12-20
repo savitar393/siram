@@ -223,7 +223,9 @@ class SyntheticTest(unittest.TestCase):
 class B5RegistryTest(unittest.TestCase):
     def test_b5_registered_with_b4_pipeline(self) -> None:
         self.assertEqual(resolve_config_name("B5"), "b5")
-        self.assertEqual(prompt_id_for("b5"), "b2_naive_rag@v2")
+        self.assertEqual(prompt_id_for("b5"), "b2_rag@v3")
+        # A4: prompt B5 harus identik dengan B4 (adapter satu-satunya variabel)
+        self.assertEqual(prompt_id_for("b5"), prompt_id_for("b4"))
         self.assertTrue(allows_citations("b5"))
         self.assertTrue(requires_retrieval("b5"))
         self.assertTrue(uses_adaptive("b5"))

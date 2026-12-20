@@ -1,0 +1,182 @@
+{
+  "generated_at": "2026-12-19T14:25:30",
+  "strategies": {
+    "fixed_small": {
+      "collection": "siram_fixed_small_e5small_384",
+      "ok": true,
+      "checks": [
+        {
+          "check": "1 jumlah titik == jumlah chunk",
+          "ok": true,
+          "detail": "qdrant=144713 scroll=144713 file=144713"
+        },
+        {
+          "check": "2 chunk_id payload == chunk_id file",
+          "ok": true,
+          "detail": "hilang=0 kelebihan=0"
+        },
+        {
+          "check": "3a doc_id payload ada di korpus",
+          "ok": true,
+          "detail": "tidak dikenal=0 contoh=[]"
+        },
+        {
+          "check": "3b tidak ada doc_id bergaya lama",
+          "ok": true,
+          "detail": "jumlah=0 contoh=[]"
+        },
+        {
+          "check": "4 semua doc_id qrels ada di payload",
+          "ok": true,
+          "detail": "hilang=0 contoh=[]"
+        },
+        {
+          "check": "5 tanpa PII di text payload",
+          "ok": true,
+          "detail": "titik ber-PII=0"
+        },
+        {
+          "check": "6 filter prodi bekerja",
+          "ok": true,
+          "detail": "'Agribisnis'=3548 'Agribisnis S1'=0"
+        }
+      ],
+      "informational": {
+        "dev_doc_hit@10": "9/12"
+      }
+    },
+    "fixed_large": {
+      "collection": "siram_fixed_large_e5small_384",
+      "ok": true,
+      "checks": [
+        {
+          "check": "1 jumlah titik == jumlah chunk",
+          "ok": true,
+          "detail": "qdrant=70327 scroll=70327 file=70327"
+        },
+        {
+          "check": "2 chunk_id payload == chunk_id file",
+          "ok": true,
+          "detail": "hilang=0 kelebihan=0"
+        },
+        {
+          "check": "3a doc_id payload ada di korpus",
+          "ok": true,
+          "detail": "tidak dikenal=0 contoh=[]"
+        },
+        {
+          "check": "3b tidak ada doc_id bergaya lama",
+          "ok": true,
+          "detail": "jumlah=0 contoh=[]"
+        },
+        {
+          "check": "4 semua doc_id qrels ada di payload",
+          "ok": true,
+          "detail": "hilang=0 contoh=[]"
+        },
+        {
+          "check": "5 tanpa PII di text payload",
+          "ok": true,
+          "detail": "titik ber-PII=0"
+        },
+        {
+          "check": "6 filter prodi bekerja",
+          "ok": true,
+          "detail": "'Agribisnis'=1715 'Agribisnis S1'=0"
+        }
+      ],
+      "informational": {
+        "dev_doc_hit@10": "9/12"
+      }
+    },
+    "section_aware": {
+      "collection": "siram_section_aware_e5small_384",
+      "ok": true,
+      "checks": [
+        {
+          "check": "1 jumlah titik == jumlah chunk",
+          "ok": true,
+          "detail": "qdrant=93565 scroll=93565 file=93565"
+        },
+        {
+          "check": "2 chunk_id payload == chunk_id file",
+          "ok": true,
+          "detail": "hilang=0 kelebihan=0"
+        },
+        {
+          "check": "3a doc_id payload ada di korpus",
+          "ok": true,
+          "detail": "tidak dikenal=0 contoh=[]"
+        },
+        {
+          "check": "3b tidak ada doc_id bergaya lama",
+          "ok": true,
+          "detail": "jumlah=0 contoh=[]"
+        },
+        {
+          "check": "4 semua doc_id qrels ada di payload",
+          "ok": true,
+          "detail": "hilang=0 contoh=[]"
+        },
+        {
+          "check": "5 tanpa PII di text payload",
+          "ok": true,
+          "detail": "titik ber-PII=0"
+        },
+        {
+          "check": "6 filter prodi bekerja",
+          "ok": true,
+          "detail": "'Agribisnis'=2076 'Agribisnis S1'=0"
+        }
+      ],
+      "informational": {
+        "dev_doc_hit@10": "9/12"
+      }
+    },
+    "hierarchical": {
+      "collection": "siram_hierarchical_e5small_384",
+      "ok": true,
+      "checks": [
+        {
+          "check": "1 jumlah titik == jumlah chunk",
+          "ok": true,
+          "detail": "qdrant=200391 scroll=200391 file=200391"
+        },
+        {
+          "check": "2 chunk_id payload == chunk_id file",
+          "ok": true,
+          "detail": "hilang=0 kelebihan=0"
+        },
+        {
+          "check": "3a doc_id payload ada di korpus",
+          "ok": true,
+          "detail": "tidak dikenal=0 contoh=[]"
+        },
+        {
+          "check": "3b tidak ada doc_id bergaya lama",
+          "ok": true,
+          "detail": "jumlah=0 contoh=[]"
+        },
+        {
+          "check": "4 semua doc_id qrels ada di payload",
+          "ok": true,
+          "detail": "hilang=0 contoh=[]"
+        },
+        {
+          "check": "5 tanpa PII di text payload",
+          "ok": true,
+          "detail": "titik ber-PII=0"
+        },
+        {
+          "check": "6 filter prodi bekerja",
+          "ok": true,
+          "detail": "'Agribisnis'=4885 'Agribisnis S1'=0"
+        }
+      ],
+      "informational": {
+        "dev_doc_hit@10": "9/12"
+      }
+    }
+  },
+  "ok": true
+}

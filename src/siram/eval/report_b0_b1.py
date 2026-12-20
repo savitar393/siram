@@ -133,15 +133,28 @@ def _write_markdown(report: Dict[str, Any], path: Path) -> Path:
 
     configs = list(report.get("configs", {}).keys())
     metric_keys = [
-        ("correctness.exact_match", "Exact Match"),
-        ("correctness.token_f1", "Token F1"),
-        ("correctness.rouge_l", "ROUGE-L"),
+        # Headline P12: hanya query answerable untuk F1; perilaku abstain terpisah.
+        ("headline.Answerable_Token_F1", "Answerable Token F1 (headline)"),
+        ("headline.Answerable_ROUGE_L", "Answerable ROUGE-L (headline)"),
+        ("headline.Answerable_EM", "Answerable Exact Match"),
+        ("headline.Abstain_Recall", "Abstain recall (unanswerable)"),
+        ("headline.False_Confident_Rate", "False-confident rate"),
+        ("headline.Over_Abstain_Rate", "Over-abstain (answerable)"),
+        ("headline.Unanswerable_Abstain_F1", "Unanswerable abstain F1"),
+        ("headline.Composite_Task_Score", "Composite task score"),
+        ("headline.Temporal_Accuracy", "Temporal accuracy (ketat)"),
+        ("headline.Temporal_Accuracy_Lenient", "Temporal accuracy (lenient)"),
+        ("headline.Temporal_ValidTime_Accuracy", "Temporal: field valid_time"),
+        ("headline.Unsupported_Claim_Rate", "Unsupported claim rate (penilai independen)"),
+        ("headline.Unsupported_Answer_Sentence_Rate", "Unsupported answer-sentence rate (penilai independen)"),
+        ("id_vs_ood.id.Answerable_Token_F1", "Answerable F1 - ID"),
+        ("id_vs_ood.ood.Answerable_Token_F1", "Answerable F1 - OOD (FEB/FH/FMIPA)"),
+        # Diagnostik lama: token_f1 semua item memberi nilai pada halusinasi unanswerable.
+        ("correctness.exact_match", "[diagnostik] Exact Match semua item"),
+        ("correctness.token_f1", "[diagnostik] Token F1 semua item (jangan jadi headline)"),
+        ("correctness.rouge_l", "[diagnostik] ROUGE-L semua item"),
         ("answered_only.coverage", "Coverage (dijawab)"),
         ("answered_only.token_f1", "Token F1 (hanya yang dijawab)"),
-        ("abstain.abstain_recall_unanswerable", "Abstain recall (unanswerable)"),
-        ("abstain.over_abstain_answerable", "Over-abstain (answerable)"),
-        ("abstain.false_confident_rate", "False-confident rate"),
-        ("temporal.accuracy_where_gold_has_version_date", "Akurasi versi+tanggal (temporal)"),
         ("citations.mean_citations_per_item", "Rerata sitasi/item"),
         ("citations.quote_support_rate", "Quote support rate"),
         ("retrieval.evidence_recall", "Evidence recall@k (exact section)"),
@@ -254,14 +267,15 @@ def _plot(report: Dict[str, Any], out_dir: Path) -> List[str]:
     produced: List[str] = []
     groups = {
         "correctness": [
-            ("correctness.exact_match", "EM"),
-            ("correctness.token_f1", "F1"),
-            ("correctness.rouge_l", "ROUGE-L"),
+            ("headline.Answerable_EM", "EM (answerable)"),
+            ("headline.Answerable_Token_F1", "F1 (answerable)"),
+            ("headline.Answerable_ROUGE_L", "ROUGE-L (answerable)"),
+            ("headline.Composite_Task_Score", "Composite"),
         ],
         "abstain": [
-            ("abstain.abstain_recall_unanswerable", "Abstain recall"),
-            ("abstain.over_abstain_answerable", "Over-abstain"),
-            ("abstain.false_confident_rate", "False confident"),
+            ("headline.Abstain_Recall", "Abstain recall"),
+            ("headline.Over_Abstain_Rate", "Over-abstain"),
+            ("headline.False_Confident_Rate", "False confident"),
         ],
     }
     for group_name, keys in groups.items():

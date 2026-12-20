@@ -38,6 +38,27 @@ def restrict_filters_to_query(
     return kept or None
 
 
+def load_parent_text_map(chunks_path: Union[str, Path]) -> Dict[str, str]:
+    """Peta ``parent_id -> parent_text`` dari berkas chunk hierarchical tanpa memuat semua chunk.
+
+    Dipakai retrieval dense-only yang tidak memegang BM25 (yang biasanya membawa seluruh chunk).
+    Qdrant tidak menyimpan ``parent_text`` di payload, jadi teks parent selalu berasal dari berkas ini.
+    """
+    import json
+
+    parent_map: Dict[str, str] = {}
+    with Path(chunks_path).open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            pid = row.get("parent_id") or (row.get("metadata") or {}).get("parent_id")
+            ptext = row.get("parent_text")
+            if pid and ptext and pid not in parent_map:
+                parent_map[str(pid)] = str(ptext)
+    return parent_map
+
+
 def _extract_parent_text_map(chunks: List[Dict[str, Any]]) -> Dict[str, str]:
     parent_map: Dict[str, str] = {}
     for ch in chunks:

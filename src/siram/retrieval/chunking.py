@@ -64,6 +64,7 @@ def build_chunk_metadata(
         "revision_number": int(doc["revision_number"]),
         "published_date": doc["published_date"],
         "effective_date": doc["effective_date"],
+        "effective_date_source": doc.get("effective_date_source", ""),
         "source_url": doc["source_url"],
         "source_local_path": doc["source_local_path"],
         "section": section_name,

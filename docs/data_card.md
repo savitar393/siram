@@ -47,6 +47,29 @@ Metadata yang diekstrak:
 - Benchmark `gold_answer`/qrels adalah answer key dan tidak boleh dimasukkan ke
   prompt model.
 
+### Penyamaran PII (korpus v1.1)
+
+`siram ingest` menyamarkan PII sebelum metadata, hash, dan chunk dibuat
+(`src/siram/ingestion/pii.py`):
+
+| Jenis | Aturan | Pengganti |
+|---|---|---|
+| NIP | 18 digit dengan struktur tanggal lahir, TMT, dan jenis kelamin valid; pemisah spasi atau titik diizinkan | `[NIP_DIREDAKSI]` |
+| NIP dalam Base64 pada nama file | token yang dekodenya NIP valid | stem file jadi `redacted-<sha8>` pada metadata |
+| Email | pola alamat email standar | `[EMAIL_DIREDAKSI]` |
+| Telepon | hanya bila didahului kata kunci (telp, hp, wa, whatsapp, phone, kontak, mobile) | `[TELEPON_DIREDAKSI]` |
+
+Sengaja tidak disamarkan: nama dosen pengembang (informasi publik di OCW), kode MK
+(banyak diawali `08` sehingga pola angka telanjang menimbulkan salah deteksi),
+tahun, SKS, NIDN, NIM. Nomor telepon tanpa kata kunci tidak terdeteksi; ini batas
+yang diketahui.
+
+PDF asli tidak diubah. Peta `path_bersih -> path_asli` disimpan di
+`data/private/path_map.json` (masuk `.gitignore`, jangan dibagikan). Hitungan per
+jenis ada di `docs/pii_report.md` (`make pii-report`; `FAIL=1` untuk gagal bila
+masih ada PII). Benchmark (query, gold answer, qrels, lembar anotator) tidak
+mengandung PII dan tidak berubah.
+
 ## Keterbatasan
 
 - Kualitas ekstraksi bergantung pada PyMuPDF dan struktur PDF; OCR/teks rusak

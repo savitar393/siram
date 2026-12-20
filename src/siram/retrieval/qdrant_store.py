@@ -42,6 +42,7 @@ PAYLOAD_SCALAR_FIELDS: Tuple[str, ...] = (
     "revision_number",
     "published_date",
     "effective_date",
+    "effective_date_source",
     "section",
     "chunk_strategy",
     "chunk_index",
@@ -200,6 +201,16 @@ class QdrantVectorStore:
     def count(self, name: str) -> int:
         return int(self._client.count(collection_name=name, exact=True).count)
 
+    def count_filtered(self, name: str, filters: Optional[Dict[str, Any]]) -> int:
+        """Jumlah titik yang cocok dengan `filters` (sama seperti filter pencarian)."""
+        return int(
+            self._client.count(
+                collection_name=name,
+                count_filter=build_qdrant_filter(filters),
+                exact=True,
+            ).count
+        )
+
     def list_collections(self) -> List[str]:
         """Nama semua koleksi (tanpa mengakses atribut privat client)."""
         response = self._client.get_collections()
@@ -275,6 +286,27 @@ class QdrantVectorStore:
                 progress.close()
 
         return written
+
+    def iter_payloads(
+        self,
+        name: str,
+        fields: Optional[Sequence[str]] = None,
+        batch_size: int = 2000,
+    ) -> Iterable[Dict[str, Any]]:
+        """Iterasi payload seluruh titik koleksi (tanpa vektor), mis. untuk Index Gate."""
+        offset = None
+        while True:
+            points, offset = self._client.scroll(
+                collection_name=name,
+                limit=int(batch_size),
+                offset=offset,
+                with_payload=list(fields) if fields else True,
+                with_vectors=False,
+            )
+            for point in points:
+                yield dict(point.payload or {})
+            if offset is None:
+                break
 
     def scroll(self, name: str, limit: int = 5) -> List[Dict[str, Any]]:
         points, _ = self._client.scroll(collection_name=name, limit=limit, with_payload=True, with_vectors=False)

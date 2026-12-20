@@ -12,7 +12,59 @@ DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 EMBEDDING_MODEL_REVISIONS: Dict[str, str] = {
     "intfloat/multilingual-e5-small": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
 }
-DEFAULT_RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+# P3: reranker multibahasa. Model lama (ms-marco-MiniLM-L-6-v2) hanya dilatih untuk bahasa Inggris
+# dan tetap terdaftar di RERANKER_MODEL_PROFILES agar hasil lama dapat direproduksi.
+DEFAULT_RERANKER_MODEL = "BAAI/bge-reranker-v2-m3"
+# Revisi diambil dari API metadata Hugging Face pada 2026-12-19 (model tidak digated).
+RERANKER_MODEL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "BAAI/bge-reranker-v2-m3": {
+        "revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+        "max_length": 1024,
+    },
+    "cross-encoder/ms-marco-MiniLM-L-6-v2": {"revision": None, "max_length": 512, "legacy": True},
+}
+# 5.1: penilai NLI. Verifier B4 dan penilai metrik SENGAJA berbeda (arsitektur dan data latih berbeda)
+# agar `Unsupported_Claim_Rate` tidak dinilai oleh model yang sama dengan yang memangkas klaim.
+# Verifier: varian multibahasa yang dilatih juga pada bahasa Indonesia (`id` ada di daftar bahasa model;
+# mDeBERTa-v3-base-mnli-xnli pilihan desain awal TIDAK memuat `id`). Revisi dari API metadata Hugging
+# Face (2026-12-20); semua model tidak digated.
+DEFAULT_NLI_VERIFIER_MODEL = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+DEFAULT_NLI_JUDGE_MODEL = "joeddav/xlm-roberta-large-xnli"
+NLI_MODEL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7": {
+        "revision": "b5113eb38ab63efdd7f280f8c144ea8b13f978ce",
+        "max_length": 512,
+        "role": "verifier",
+    },
+    "joeddav/xlm-roberta-large-xnli": {
+        "revision": "b227ee8435ceadfa86dc1368a34254e2838bf242",
+        "max_length": 512,
+        "role": "judge",
+        # Repo ini hanya punya sentencepiece.bpe.model (tanpa tokenizer.json); mengubahnya butuh
+        # protobuf yang cocok dan gagal di Colab (protobuf 6.x vs gencode 7.x). Berkas
+        # sentencepiece.bpe.model repo ini IDENTIK dengan milik FacebookAI/xlm-roberta-large
+        # (git blob sha1 db9af13b..., 5.069.051 byte, dicek via API Hugging Face 2026-12-20),
+        # yang menyediakan tokenizer.json siap pakai. Dipakai hanya bila tokenizer asli gagal dimuat.
+        "tokenizer_fallback": {
+            "name": "FacebookAI/xlm-roberta-large",
+            "revision": "c23d21b0620b635a76227c604d44e43a9f0ee389",
+        },
+    },
+    "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli": {
+        "revision": "8adb042d524ecd5c26d3e3ba0e3fbcf7e2d0864c",
+        "max_length": 512,
+        "role": "legacy-design",
+    },
+}
+# Model generator (B0-B6). Revisi di-pin (dari API metadata Hugging Face, 2026-12-19; model tidak digated)
+# supaya Colab (vLLM) dan laptop (server PEFT) memuat bobot yang persis sama.
+GENERATOR_MODEL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "Qwen/Qwen3-1.7B": {
+        "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+        "params": 2031739904,
+        "served_name": "qwen3-1.7b",
+    },
+}
 DEFAULT_QDRANT_URL = "http://localhost:6333"
 DEFAULT_COLLECTION_PREFIX = "siram"
 DEFAULT_GENERATION_MODEL = "qwen3:1.7B"

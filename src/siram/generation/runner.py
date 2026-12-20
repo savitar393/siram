@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from siram.generation.client import (
     ChatResult,
     GenerationError,
-    OllamaClient,
+    make_client,
     summarize_latency,
 )
 from siram.generation.config import (
@@ -34,21 +34,25 @@ from siram.generation.config import (
     uses_adaptive,
 )
 from siram.generation.fewshot import (
+    assert_fewshot_set_valid,
     build_fewshot_examples,
     describe_examples,
+    load_fewshot_set,
     load_split_records,
 )
 from siram.generation.prompts import build_messages, get_prompt, prompt_metadata
-from siram.generation.rag import RagRetriever, build_context, rewrite_citations
+from siram.generation.nli import NLIScorer, verify_with_nli
+from siram.generation.rag import RagRetriever, _quote_supported, build_context, rewrite_citations
 from siram.generation.adaptive import (
     build_verifier_instruction,
     run_adaptive_retrieval,
     summarize_adaptive,
     verify_claims,
 )
-from siram.retrieval.api import restrict_filters_to_query
+from siram.retrieval.query_filters import resolve_query_filters
 from siram.generation.schema import (
     coerce_output,
+    contract_json_schema,
     extract_json_object,
     repair_instruction,
 )
@@ -164,10 +168,25 @@ def _call_with_repair(
     citation_problems = list(meta.get("citation_problems", []))
 
     attempts = max(0, int(config.max_repair_attempts))
-    if errors and attempts > 0:
+    # Repair dipicu galat skema ATAU masalah sitasi (penanda tak dikenal / kutipan tidak verbatim).
+    # Masalah sitasi hanya relevan bila konfigurasi mengizinkan sitasi.
+    first_citation_problems = list(citation_problems) if (allow_citations and citation_rewriter) else []
+    first_truncated = first.finish_reason == "length"
+    trigger = "errors" if errors else ("citation_problems" if first_citation_problems else "")
+    if errors and first_truncated:
+        trigger = "truncated"
+    repair_adopted = False
+    if trigger and attempts > 0:
         repair_messages = list(messages)
         repair_messages.append({"role": "assistant", "content": first.content})
-        repair_messages.append({"role": "user", "content": repair_instruction(errors)})
+        repair_messages.append(
+            {
+                "role": "user",
+                "content": repair_instruction(
+                    errors, first_citation_problems, truncated=bool(errors and first_truncated)
+                ),
+            }
+        )
         repair_result = client.chat(
             repair_messages,
             options=config.sampling.to_options(),
@@ -179,17 +198,28 @@ def _call_with_repair(
         repair_output, repair_errors, repair_meta, repair_accepted = _parse_once(
             repair_result.content, allow_citations, citation_rewriter
         )
-        if not repair_errors and repair_output is not None:
+        repair_citation_problems = list(repair_meta.get("citation_problems", []))
+        # Perbaikan hanya dipakai bila valid dan (jawaban semula tidak valid, atau sitasinya
+        # benar-benar berkurang); repair tidak boleh memperburuk jawaban yang sudah valid.
+        improves = bool(errors) or len(repair_citation_problems) < len(first_citation_problems)
+        if not repair_errors and repair_output is not None and improves:
             output = repair_output
             errors = []
             meta = repair_meta
             accepted = repair_accepted
-            citation_problems = list(repair_meta.get("citation_problems", []))
+            citation_problems = repair_citation_problems
+            repair_adopted = True
 
     prompt_tokens = first.prompt_tokens + (repair_result.prompt_tokens if repair_result else 0)
     completion_tokens = first.completion_tokens + (repair_result.completion_tokens if repair_result else 0)
     total_s = first.total_s + (repair_result.total_s if repair_result else 0.0)
     eval_s = first.eval_s + (repair_result.eval_s if repair_result else 0.0)
+    calls = [first] + ([repair_result] if repair_result else [])
+    finish_reasons = [call.finish_reason for call in calls]
+    output_truncated = any(reason == "length" for reason in finish_reasons)
+    warnings_out = list(meta.get("warnings", []))
+    if output_truncated:
+        warnings_out.append("keluaran terpotong batas token (finish_reason=length); JSON bisa tidak lengkap.")
 
     return {
         "raw_output": first.content,
@@ -197,12 +227,20 @@ def _call_with_repair(
         "parsed": output.as_dict() if output is not None else None,
         "valid": bool(output is not None and not errors),
         "errors": errors,
-        "warnings": list(meta.get("warnings", [])),
+        "warnings": warnings_out,
         "citation_problems": citation_problems,
+        # Pengaman konteks (3.3): dicatat per panggilan, diagregasi per item.
+        "finish_reasons": finish_reasons,
+        "output_truncated": output_truncated,
+        "prompt_truncated": any(call.prompt_truncated for call in calls),
+        "json_unenforced": any(call.json_unenforced for call in calls),
+        "max_call_tokens": max(call.prompt_tokens + call.completion_tokens for call in calls),
         "n_citations_accepted": len(accepted),
         "n_citations_verified": sum(1 for c in accepted if c.get("quote_verified")),
         "json_found": bool(meta.get("json_found", False)),
-        "repaired": repair_result is not None and not errors,
+        "repaired": repair_adopted,
+        "repair_attempted": repair_result is not None,
+        "repair_trigger": trigger if repair_result is not None else "",
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_s": total_s,
@@ -222,11 +260,28 @@ def _apply_verifier(
     client: Any,
     allow_citations: bool,
     citation_rewriter=None,
+    nli_scorer: Optional[NLIScorer] = None,
 ) -> Dict[str, Any]:
     """Verifikasi klaim B4 + satu repair terbatas + abstain bila tetap gagal."""
     adaptive = run_cfg.adaptive
     if not adaptive.use_verifier:
         return outcome
+    if adaptive.verifier == "nli":
+        if nli_scorer is None:
+            raise GenerationError(
+                "adaptive.verifier='nli' butuh penilai NLI (argumen `nli_scorer`); "
+                "gunakan --verifier lexical untuk verifier leksikal lama."
+            )
+        return _apply_nli_verifier(
+            outcome,
+            passages=passages,
+            messages=messages,
+            run_cfg=run_cfg,
+            client=client,
+            allow_citations=allow_citations,
+            citation_rewriter=citation_rewriter,
+            nli_scorer=nli_scorer,
+        )
 
     verification = verify_claims(outcome.get("parsed"), passages, adaptive.claim_overlap_threshold)
 
@@ -267,6 +322,11 @@ def _apply_verifier(
                 else 0.0
             )
             repaired["adaptive_repairs"] = 1
+            repaired["finish_reasons"] = list(outcome.get("finish_reasons") or []) + list(repaired.get("finish_reasons") or [])
+            repaired["output_truncated"] = bool(outcome.get("output_truncated") or repaired.get("output_truncated"))
+            repaired["prompt_truncated"] = bool(outcome.get("prompt_truncated") or repaired.get("prompt_truncated"))
+            repaired["json_unenforced"] = bool(outcome.get("json_unenforced") or repaired.get("json_unenforced"))
+            repaired["max_call_tokens"] = max(int(outcome.get("max_call_tokens") or 0), int(repaired.get("max_call_tokens") or 0))
             outcome = repaired
             verification = verify_claims(
                 outcome.get("parsed"), passages, adaptive.claim_overlap_threshold
@@ -296,6 +356,158 @@ def _apply_verifier(
     return outcome
 
 
+def _nli_verify_outcome(outcome: Dict[str, Any], passages: Sequence[Any], adaptive: Any, nli_scorer: NLIScorer):
+    return verify_with_nli(
+        outcome.get("parsed"),
+        passages,
+        nli_scorer,
+        quote_checker=_quote_supported,
+        threshold=adaptive.nli_threshold,
+        top_windows=adaptive.nli_top_windows,
+        window_sentences=adaptive.nli_window_sentences,
+        prune_answer=adaptive.prune_answer,
+        max_quote_chars=adaptive.max_quote_chars,
+        check_attribution_enabled=bool(getattr(adaptive, "check_attribution", False)),
+    )
+
+
+def _apply_nli_verifier(
+    outcome: Dict[str, Any],
+    *,
+    passages: Sequence[Any],
+    messages: List[Dict[str, str]],
+    run_cfg: GenerationConfig,
+    client: Any,
+    allow_citations: bool,
+    citation_rewriter,
+    nli_scorer: NLIScorer,
+) -> Dict[str, Any]:
+    """Verifier NLI (P9): pangkas selektif; repair 1x HANYA bila 0 unit didukung; jangan repair abstain."""
+    adaptive = run_cfg.adaptive
+    parsed = outcome.get("parsed")
+    outcome.setdefault("adaptive_repairs", 0)
+    if not isinstance(parsed, dict) or not str(parsed.get("answer") or "").strip():
+        # P9(b): output yang sudah abstain/tidak valid tidak diverifikasi dan tidak di-repair.
+        outcome["verifier_passed"] = True
+        outcome["verifier_skipped"] = "already_abstained" if isinstance(parsed, dict) else "no_parsed_output"
+        outcome["n_claims"] = outcome["n_claims_verified"] = 0
+        outcome["unsupported_claims"] = []
+        return outcome
+
+    verification = _nli_verify_outcome(outcome, passages, adaptive, nli_scorer)
+
+    if (
+        not verification.verifier_passed
+        and adaptive.max_verify_repairs > 0
+        and outcome.get("valid")
+    ):
+        # P9(c): kirim output ter-parse TERBARU (bukan raw_output yang mungkin terpotong).
+        repair_messages = list(messages)
+        repair_messages.append(
+            {"role": "assistant", "content": json.dumps(parsed, ensure_ascii=False)}
+        )
+        repair_messages.append(
+            {"role": "user", "content": build_verifier_instruction(verification.unsupported_claims)}
+        )
+        try:
+            repaired = _call_with_repair(
+                client,
+                repair_messages,
+                run_cfg,
+                json_mode=run_cfg.json_mode,
+                allow_citations=allow_citations,
+                citation_rewriter=citation_rewriter,
+            )
+        except GenerationError:
+            repaired = None
+        if repaired is not None and repaired.get("valid") and isinstance(repaired.get("parsed"), dict):
+            for key in ("prompt_tokens", "completion_tokens"):
+                repaired[key] = int(repaired.get(key) or 0) + int(outcome.get(key) or 0)
+            for key in ("total_s", "eval_s"):
+                repaired[key] = float(repaired.get(key) or 0.0) + float(outcome.get(key) or 0.0)
+            repaired["tokens_per_second"] = (
+                round(repaired["completion_tokens"] / repaired["eval_s"], 3) if repaired["eval_s"] > 0 else 0.0
+            )
+            repaired["adaptive_repairs"] = 1
+            repaired["finish_reasons"] = list(outcome.get("finish_reasons") or []) + list(repaired.get("finish_reasons") or [])
+            for flag in ("output_truncated", "prompt_truncated", "json_unenforced"):
+                repaired[flag] = bool(outcome.get(flag) or repaired.get(flag))
+            repaired["max_call_tokens"] = max(
+                int(outcome.get("max_call_tokens") or 0), int(repaired.get("max_call_tokens") or 0)
+            )
+            outcome = repaired
+            parsed = outcome.get("parsed")
+            verification = _nli_verify_outcome(outcome, passages, adaptive, nli_scorer)
+
+    outcome["n_claims"] = verification.n_claims
+    outcome["n_claims_verified"] = verification.n_claims_supported
+    outcome["unsupported_claims"] = verification.unsupported_claims
+    outcome["verifier_passed"] = verification.verifier_passed
+    outcome["verifier"] = {
+        "kind": "nli",
+        "model": adaptive.nli_model,
+        "threshold": adaptive.nli_threshold,
+        "premise_scope": verification.premise_scope,
+        "n_premise_texts": verification.n_premise_texts,
+        "claims": [j.as_dict() for j in verification.claims],
+        "sentences": [j.as_dict() for j in verification.sentences],
+        "n_sentences": verification.n_sentences,
+        "n_sentences_supported": verification.n_sentences_supported,
+        "quotes_trimmed": verification.quotes_trimmed,
+        "attribution_rejected": verification.attribution_rejected,
+        "answer_pruned": verification.answer_pruned,
+        "answer_prune_skipped": verification.answer_prune_skipped,
+    }
+    outcome.setdefault("adaptive_repairs", 0)
+
+    if verification.verifier_passed and verification.pruned is not None:
+        outcome["parsed"] = verification.pruned
+    elif not verification.verifier_passed and adaptive.force_abstain_on_fail and isinstance(outcome.get("parsed"), dict):
+        abstained = dict(outcome["parsed"])
+        abstained["answer"] = ""
+        abstained["claims"] = []
+        abstained["abstain_reason"] = (
+            str(abstained.get("abstain_reason") or "").strip()
+            or "verifier NLI: tidak ada klaim yang didukung passage"
+        )
+        abstained["verdict"] = "unknown"
+        abstained["citations"] = []
+        outcome["parsed"] = abstained
+        outcome["n_citations_accepted"] = 0
+        outcome["n_citations_verified"] = 0
+        outcome["verifier_abstained"] = True
+    return outcome
+
+
+def _safe_server_info(client: Any) -> Dict[str, Any]:
+    """Identitas server untuk manifest; tidak pernah menggagalkan run."""
+    getter = getattr(client, "server_info", None)
+    if getter is None:
+        return {}
+    try:
+        return dict(getter())
+    except Exception as exc:  # noqa: BLE001 - informasi tambahan saja
+        return {"error": str(exc)[:200]}
+
+
+def _resolve_context_limit(client: Any, cfg: GenerationConfig) -> "tuple[int, str]":
+    """Batas konteks untuk pengaman: ``num_ctx`` konfigurasi, dikecilkan bila server melaporkan lebih kecil.
+
+    vLLM melaporkan ``max_model_len`` lewat ``/v1/models``; Ollama dan server PEFT menerima ``num_ctx``
+    per permintaan sehingga batasnya adalah nilai konfigurasi.
+    """
+    limit = int(cfg.sampling.num_ctx)
+    getter = getattr(client, "server_context_limit", None)
+    if getter is not None:
+        try:
+            server_limit = getter(cfg.model)
+        except Exception:  # noqa: BLE001 - server tidak melaporkan
+            server_limit = None
+        if server_limit and int(server_limit) < limit:
+            return int(server_limit), "server_max_model_len"
+    return limit, "config_num_ctx"
+
+
 def run_generation(
     config_name: str,
     split: str = "test",
@@ -311,6 +523,9 @@ def run_generation(
     base_seed: int = 42,
     show_progress: bool = True,
     on_run_complete: Optional[Callable[[RunSummary], None]] = None,
+    retrieval_preset: Optional[Dict[str, Any]] = None,
+    token_counter: Optional[Callable[[str], int]] = None,
+    nli_scorer: Optional[NLIScorer] = None,
 ) -> List[RunSummary]:
     """Jalankan ``runs`` run independen untuk satu konfigurasi B pada satu split."""
     config_name = resolve_config_name(config_name)
@@ -338,21 +553,40 @@ def run_generation(
     if not records:
         raise ValueError(f"Split '{split}' kosong; tidak ada item untuk dijalankan.")
 
-    active_client = client or OllamaClient(
+    active_client = client or make_client(
+        cfg.backend,
         host=cfg.host,
+        api_base=cfg.api_base,
         model=cfg.model,
         timeout_s=cfg.request_timeout_s,
+        json_schema=contract_json_schema() if cfg.guided_json else None,
     )
     model_digest = active_client.model_digest(cfg.model)
+    server_info = _safe_server_info(active_client)
+    context_limit, context_limit_source = _resolve_context_limit(active_client, cfg)
+    count_messages = getattr(token_counter, "count_messages", None)
 
     fewshot_examples: List[Dict[str, Any]] = []
-    if get_prompt(prompt_id).requires_fewshot:
+    fewshot_manifest: List[Dict[str, str]] = []
+    template = get_prompt(prompt_id)
+    if template.fewshot_set:
+        # Set tetap (P5): divalidasi terhadap split yang dievaluasi. split 'train'/'all'
+        # otomatis ditolak karena memuat query contoh.
+        fewshot_set = load_fewshot_set(template.fewshot_set)
+        assert_fewshot_set_valid(
+            fewshot_set,
+            cfg.benchmark_dir,
+            evaluated_records=load_split_records(cfg.benchmark_dir, split),
+        )
+        fewshot_manifest = fewshot_set.describe()
+    elif template.requires_fewshot:
         fewshot_examples = build_fewshot_examples(
             cfg.benchmark_dir,
             heldout_split=split,
             k=fewshot_k,
             seed=fewshot_seed,
         )
+        fewshot_manifest = describe_examples(fewshot_examples)
 
     use_retrieval = requires_retrieval(config_name)
     retriever: Optional[RagRetriever] = None
@@ -421,22 +655,23 @@ def run_generation(
             if retriever is not None:
                 t_ret = time.perf_counter()
                 try:
-                    raw_filters = record.get("filters") or None
                     if uses_adaptive(config_name):
                         adaptive_result = run_adaptive_retrieval(
-                            retriever, run_cfg, query, raw_filters, client=active_client
+                            retriever, run_cfg, query, client=active_client
                         )
                         passages = adaptive_result.passages
                         filters = adaptive_result.filters
                         context = adaptive_result.context
                     else:
-                        filters = (
-                            restrict_filters_to_query(raw_filters, query)
-                            if run_cfg.retrieval.use_query_filters
-                            else None
+                        filters = resolve_query_filters(
+                            query, enabled=run_cfg.retrieval.use_query_filters
                         )
                         passages = retriever.retrieve(query, filters=filters)
-                        context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
+                        context = build_context(
+                            passages,
+                            run_cfg.retrieval.max_chars_per_passage,
+                            run_cfg.retrieval.max_chars_per_parent,
+                        )
                     def _rewrite_citations(obj, _p=passages):
                         return rewrite_citations(obj, _p)
 
@@ -444,7 +679,11 @@ def run_generation(
                 except Exception as exc:  # noqa: BLE001 - retrieval gagal untuk satu item
                     passages = []
                     retrieval_error = str(exc)
-                    context = build_context(passages, run_cfg.retrieval.max_chars_per_passage)
+                    context = build_context(
+                            passages,
+                            run_cfg.retrieval.max_chars_per_passage,
+                            run_cfg.retrieval.max_chars_per_parent,
+                        )
                 retrieval_s = (
                     adaptive_result.retrieval_s
                     if adaptive_result is not None
@@ -453,6 +692,20 @@ def run_generation(
             else:
                 retrieval_s = 0.0
             messages = build_messages(prompt_id, query, fewshot_examples, context=context)
+            # Pra-pemeriksaan (3.3): prompt + jatah keluaran harus muat di konteks. Server PEFT lokal
+            # memotong prompt dari KIRI (system/few-shot hilang) tanpa memberi tanda, jadi pemeriksaan
+            # ini dilakukan sebelum memanggil model, dengan tokenizer yang sama dengan model.
+            preflight_tokens = int(count_messages(messages)) if count_messages else None
+            preflight_risk = (
+                preflight_tokens is not None
+                and preflight_tokens + int(run_cfg.sampling.num_predict) > context_limit
+            )
+            if preflight_risk and run_cfg.strict_context:
+                raise GenerationError(
+                    f"{query_id}: prompt {preflight_tokens} token + jatah keluaran "
+                    f"{run_cfg.sampling.num_predict} melebihi konteks {context_limit}. "
+                    "Naikkan num_ctx/max_model_len, kurangi context_top_k, atau matikan --strict-context."
+                )
             try:
                 outcome = _call_with_repair(
                     active_client,
@@ -491,6 +744,7 @@ def run_generation(
                     client=active_client,
                     allow_citations=allow_citations,
                     citation_rewriter=rewriter,
+                    nli_scorer=nli_scorer,
                 )
             row = {
                 "schema_version": RESULT_SCHEMA_VERSION,
@@ -509,8 +763,19 @@ def run_generation(
                 "retrieval_s": round(retrieval_s, 4),
                 "retrieval_error": retrieval_error,
                 "filters_used": filters or None,
-                "retrieved": [passage.as_dict() for passage in passages],
+                "retrieved": [passage.as_dict(include_text=True) for passage in passages],
                 "n_retrieved": len(passages),
+                # A7: "budget" = token konteks retrieval; total prompt (prompt_tokens, dari klien) dicatat
+                # terpisah. context_tokens terisi bila `token_counter` (tokenizer model) diberikan.
+                "context_limit": context_limit,
+                "prompt_tokens_preflight": preflight_tokens,
+                "context_overflow_risk": bool(
+                    preflight_risk
+                    or outcome.get("prompt_truncated")
+                    or int(outcome.get("max_call_tokens") or 0) > context_limit
+                ),
+                "context_chars": len(context) if context else 0,
+                "context_tokens": (int(token_counter(context)) if (token_counter and context) else None),
                 **outcome,
             }
             if uses_adaptive(config_name):
@@ -519,6 +784,9 @@ def run_generation(
                     adaptive_result.sufficiency_scores if adaptive_result else []
                 )
                 row["n_subqueries"] = adaptive_result.n_subqueries if adaptive_result else 0
+                row["subqueries"] = adaptive_result.plan.subqueries if adaptive_result else []
+                row["n_entities"] = len(adaptive_result.plan.entities) if adaptive_result else 0
+                row["sufficiency_features"] = adaptive_result.attempt_features if adaptive_result else []
                 row["planner"] = (
                     adaptive_result.plan.planner if adaptive_result else run_cfg.adaptive.planner
                 )
@@ -560,15 +828,24 @@ def run_generation(
                 "prompt_version": prompt_meta["prompt_version"],
                 "prompt_fingerprint": prompt_meta["prompt_fingerprint"],
                 "allow_citations": allow_citations,
-                "fewshot_count": len(fewshot_examples),
-                "fewshot_examples": describe_examples(fewshot_examples),
+                "fewshot_count": prompt_meta["fewshot_count"],
+                "fewshot_set": prompt_meta.get("fewshot_set"),
+                "fewshot_set_sha256": prompt_meta.get("fewshot_set_sha256"),
+                "fewshot_mode": prompt_meta.get("fewshot_mode"),
+                "fewshot_examples": fewshot_manifest,
                 "fewshot_seed": fewshot_seed,
+                "retrieval_preset": retrieval_preset,
+                "context_format": prompt_meta.get("context_format"),
             },
             "generator": {
                 **run_cfg.fingerprint(),
                 "model": run_cfg.model,
                 "model_digest": model_digest,
                 "seed": seed,
+                "server": server_info,
+                "context_limit": context_limit,
+                "context_limit_source": context_limit_source,
+                "token_counter": token_counter.describe() if hasattr(token_counter, "describe") else None,
             },
             "retrieval": (
                 {
@@ -597,6 +874,12 @@ def run_generation(
                 "n_valid": n_valid,
                 "n_invalid": len(rows) - n_valid,
                 "n_abstain": n_abstain,
+                # Gerbang 3.3: ketiganya harus 0 pada run resmi.
+                "n_context_overflow_risk": sum(1 for row in rows if row.get("context_overflow_risk")),
+                "n_output_truncated": sum(1 for row in rows if row.get("output_truncated")),
+                "n_prompt_truncated": sum(1 for row in rows if row.get("prompt_truncated")),
+                # Server meminta JSON tetapi tidak menegakkannya (server PEFT lokal): hasil TIDAK setara dengan vLLM.
+                "n_json_unenforced": sum(1 for row in rows if row.get("json_unenforced")),
                 "valid_rate": round(n_valid / len(rows), 4) if rows else 0.0,
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
@@ -610,6 +893,12 @@ def run_generation(
             ),
         }
         write_json(manifest, manifest_path)
+        n_json_unenforced = manifest["stats"]["n_json_unenforced"]
+        if n_json_unenforced:
+            print(
+                f"[PERINGATAN] {config_name} run {run_index}: {n_json_unenforced}/{len(rows)} item diminta JSON tetapi server "
+                "tidak menegakkannya (server PEFT lokal). Hasil tidak setara dengan vLLM/Colab; jangan dicampur dalam satu tabel."
+            )
 
         run_manifest_path = run_dir / "run_manifest.json"
         run_manifest = build_run_manifest(
@@ -631,6 +920,7 @@ def run_generation(
             extra={
                 "adaptive": run_cfg.adaptive.as_dict() if uses_adaptive(config_name) else None,
                 "fewshot_seed": fewshot_seed,
+                "retrieval_preset": retrieval_preset,
             },
         )
         write_json(run_manifest, run_manifest_path)

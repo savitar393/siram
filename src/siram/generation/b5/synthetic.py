@@ -24,6 +24,7 @@ from siram.generation.b5.data import (
     normalize_ws,
     split_sentences,
 )
+from siram.generation.config import DEFAULT_MAX_CHARS_PER_PASSAGE
 from siram.generation.rag import RetrievedPassage
 
 _SECTION_PRIORITY = ("deskripsi_bahan_kajian", "cpl_cpmk", "penilaian_referensi", "identitas")
@@ -158,7 +159,7 @@ def _example(
     *,
     slice_name: str,
     synthetic_kind: str,
-    max_chars_per_passage: int = 1200,
+    max_chars_per_passage: int = DEFAULT_MAX_CHARS_PER_PASSAGE,
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     stable_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()[:12]
@@ -508,7 +509,7 @@ def generate_synthetic_examples(
     cfg = dict(config or {})
     seed = int(cfg.get("seed", 42))
     max_docs = int(cfg.get("max_docs", 240))
-    max_chars = int(cfg.get("max_chars_per_passage", 1200))
+    max_chars = int(cfg.get("max_chars_per_passage", DEFAULT_MAX_CHARS_PER_PASSAGE))
     max_answer_words = int(cfg.get("max_answer_words", 0))
     exclude_kinds = {str(kind) for kind in (cfg.get("exclude_kinds") or [])}
     counts = {

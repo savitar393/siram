@@ -1,0 +1,41 @@
+{
+  "phase": 1,
+  "tag": "v1.1-data",
+  "generated_at": "2026-12-19T14:32:44",
+  "gpu": "NVIDIA L4",
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "qdrant_version": "1.20.2",
+  "embedding_model": "intfloat/multilingual-e5-small",
+  "code_commit": "zip-tanpa-git",
+  "corpus_file_sha256": "35d400c73940ba3342619b20252b222b149a74570a2d78aafe7dc0b1625353fb",
+  "corpus_content_sha256": "f7e36a169ce8a4a08b85a5c650d354c4fa3c350e88229f2fa1ca237d2ee52629",
+  "benchmark_split_manifest_sha256": "7888ec0527f9b843a799d199861a72f573291b8af84bfb50b4cf066d0cd9c8c9",
+  "strategies": {
+    "fixed_small": {
+      "chunk_texts_sha256": "b58d47a320d7cffaf1c2da41f2970707561969e50187c628e31ac7320d308a8f",
+      "chunks": 144713,
+      "npz_sha256": "754986543ad1cdd5cda68fbbc84fc3b66bd40ad7e13a85b62b0121c37c3d69dc",
+      "collection": "siram_fixed_small_e5small_384"
+    },
+    "fixed_large": {
+      "chunk_texts_sha256": "1805a1d61cddc3a75603e449fcd3cff08e73c09b8f6400d0fe4b7fd5260694cf",
+      "chunks": 70327,
+      "npz_sha256": "df305da76dd27b54f8cecd2c83df10e5896b37a0943cfc1f937da2407a7da4a4",
+      "collection": "siram_fixed_large_e5small_384"
+    },
+    "section_aware": {
+      "chunk_texts_sha256": "396cf82d1aab6eace3c1672207e85b71346c76ad876fa7f6c290f8bce080ec65",
+      "chunks": 93565,
+      "npz_sha256": "4cd961c7a21d7508c924ab6b30c97953ce3529e68db6700833f0c20a137e3c6c",
+      "collection": "siram_section_aware_e5small_384"
+    },
+    "hierarchical": {
+      "chunk_texts_sha256": "8cfa8dc33a9e3e4ef004705ab4258edd931b47745013c5ab0095ca9bf1fa8f40",
+      "chunks": 200391,
+      "npz_sha256": "e40ff82fe04d963b465f9b049c50abe2d23e86b690c58e2cc5a6744ac0b2c820",
+      "collection": "siram_hierarchical_e5small_384"
+    }
+  },
+  "index_gate_ok": true
+}

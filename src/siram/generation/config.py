@@ -19,20 +19,36 @@ from siram.config import (
     DEFAULT_RERANKER_MODEL,
 )
 
+# Batas karakter passage yang dimasukkan ke prompt (P4). Diukur pada chunk v1.1: median fixed_large
+# 2.049 karakter, p99 2.603; p99 section_aware 1.933; p99 fixed_small 1.445; p99 hierarchical 1.211.
+# 1.200 (nilai lama) memotong 96% chunk fixed_large dan 74% section_aware; 2.000 masih 59%
+# fixed_large. 2.600 menutup 99% chunk semua strategi. Teks parent (hierarchical, diekspansi)
+# bermedian 2.462 dan p99 3.826 karakter sehingga memakai batas sendiri.
+DEFAULT_MAX_CHARS_PER_PASSAGE = 2600
+DEFAULT_MAX_CHARS_PER_PARENT = 4000
+
+# Konteks model yang dipakai pengaman dan dikirim ke Ollama/server PEFT. Diukur dengan tokenizer Qwen3
+# (scripts/measure_prompt_tokens.py, train+dev): prompt B2 median 6,4-8,0 rb token dan maks 10,2 rb
+# (hierarchical); dengan jatah keluaran 768 dan satu repair, kebutuhan terburuk ±12 rb. Nilai lama 8.192
+# tidak cukup: median B2 fixed_large + keluaran sudah melampauinya.
+DEFAULT_NUM_CTX = 12288
+
 # Pemetaan nama konfigurasi CLI -> prompt_id di registry.
 CONFIG_PROMPTS: Dict[str, str] = {
-    "b0": "b0_zero_shot@v1",
-    "b1": "b1_structured@v1",
-    "b2": "b2_naive_rag@v2",
-    # B3 hanya mengubah retrieval (hybrid + rerank + filter), bukan prompt:
-    # memakai prompt B2 agar delta B2->B3 murni berasal dari retrieval.
-    "b3": "b2_naive_rag@v2",
+    # P6: kerangka tunggal (peran + kontrak v2 + [abstain] + aturan sumber + few-shot tetap).
+    "b0": "b0_zero_shot@v2",
+    "b1": "b1_structured@v2",
+    "b2": "b2_rag@v3",
+    # B3a/B3 hanya mengubah retrieval (hybrid + rerank + filter), bukan prompt:
+    # memakai prompt B2 agar delta B2->B3a dan B3a->B3 murni berasal dari retrieval/chunking.
+    "b3a": "b2_rag@v3",
+    "b3": "b2_rag@v3",
     # B4 = RAG self-corrective/adaptive. Prompt generator tetap B2 (kontrak output
     # sama); yang berubah hanya kebijakan retrieval + verifikasi klaim.
-    "b4": "b2_naive_rag@v2",
+    "b4": "b2_rag@v3",
     # B5 = B4 + LoRA/QLoRA adapter pada generator. Prompt, retrieval, dan
     # context budget tidak berubah; hanya bobot generator yang diganti.
-    "b5": "b2_naive_rag@v2",
+    "b5": "b2_rag@v3",
 }
 
 # Konfigurasi yang memakai jalur adaptive retrieval + verifier B4. B5 sengaja
@@ -48,6 +64,7 @@ CONFIG_ALLOWS_CITATIONS: Dict[str, bool] = {
     "b0": False,
     "b1": False,
     "b2": True,
+    "b3a": True,
     "b3": True,
     "b4": True,
     "b5": True,
@@ -58,6 +75,7 @@ CONFIG_REQUIRES_RETRIEVAL: Dict[str, bool] = {
     "b0": False,
     "b1": False,
     "b2": True,
+    "b3a": True,
     "b3": True,
     "b4": True,
     "b5": True,
@@ -79,7 +97,8 @@ class RetrievalConfig:
     qdrant_url: str = DEFAULT_QDRANT_URL
     top_k: int = 5
     candidate_k: int = 30
-    max_chars_per_passage: int = 1200
+    max_chars_per_passage: int = DEFAULT_MAX_CHARS_PER_PASSAGE
+    max_chars_per_parent: int = DEFAULT_MAX_CHARS_PER_PARENT
     dedup_by_doc: bool = False
     use_query_filters: bool = True
     rrf_k: int = 60
@@ -98,10 +117,89 @@ class RetrievalConfig:
             "top_k": self.top_k,
             "candidate_k": self.candidate_k,
             "max_chars_per_passage": self.max_chars_per_passage,
+            "max_chars_per_parent": self.max_chars_per_parent,
             "dedup_by_doc": self.dedup_by_doc,
             "use_query_filters": self.use_query_filters,
             "rrf_k": self.rrf_k,
         }
+
+
+@dataclass(frozen=True)
+class RetrievalPreset:
+    """Preset retrieval resmi satu konfigurasi (P7).
+
+    ``strategy=None`` berarti nilainya adalah keputusan eksperimen (pemenang A1 di dev) dan
+    WAJIB diberikan eksplisit; tidak ada default diam-diam.
+    """
+
+    mode: str
+    strategy: Optional[str]
+    use_query_filters: bool
+
+
+# B2: naive RAG = dense + fixed chunk + tanpa filter + tanpa rerank (spec §4).
+# B3a: kontrol retrieval murni pada chunk B2. B3: chunking pemenang A1. B4/B5 mewarisi B3.
+_B3_RETRIEVAL = RetrievalPreset(mode="hybrid_rerank", strategy=None, use_query_filters=True)
+CONFIG_PRESETS: Dict[str, RetrievalPreset] = {
+    "b2": RetrievalPreset(mode="dense", strategy="fixed_large", use_query_filters=False),
+    "b3a": RetrievalPreset(mode="hybrid_rerank", strategy="fixed_large", use_query_filters=True),
+    "b3": _B3_RETRIEVAL,
+    "b4": _B3_RETRIEVAL,
+    "b5": _B3_RETRIEVAL,
+}
+
+
+def resolve_retrieval_preset(
+    config_name: str,
+    *,
+    mode: Optional[str] = None,
+    strategy: Optional[str] = None,
+    use_query_filters: Optional[bool] = None,
+    allow_override: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Gabungkan preset resmi dengan argumen eksplisit.
+
+    Mengembalikan ``None`` untuk konfigurasi tanpa retrieval (b0, b1). Menyimpang dari preset
+    hanya diizinkan dengan ``allow_override`` (untuk ablasi/tuning di dev) dan selalu dicatat
+    pada ``overrides`` agar tampil di manifest.
+    """
+    preset = CONFIG_PRESETS.get(config_name)
+    if preset is None:
+        return None
+
+    resolved: Dict[str, Any] = {}
+    overrides = []
+    if mode is not None and mode != preset.mode:
+        overrides.append(f"mode: {preset.mode} -> {mode}")
+    resolved["mode"] = mode if mode is not None else preset.mode
+
+    if preset.strategy is None:
+        if strategy is None:
+            raise ValueError(
+                f"Konfigurasi {config_name.upper()} membutuhkan --strategy eksplisit "
+                "(chunking pemenang A1 di dev); tidak ada default."
+            )
+        resolved["strategy"] = strategy
+    else:
+        if strategy is not None and strategy != preset.strategy:
+            overrides.append(f"strategy: {preset.strategy} -> {strategy}")
+        resolved["strategy"] = strategy if strategy is not None else preset.strategy
+
+    if use_query_filters is not None and use_query_filters != preset.use_query_filters:
+        overrides.append(f"use_query_filters: {preset.use_query_filters} -> {use_query_filters}")
+    resolved["use_query_filters"] = (
+        use_query_filters if use_query_filters is not None else preset.use_query_filters
+    )
+
+    if overrides and not allow_override:
+        raise ValueError(
+            f"Preset resmi {config_name.upper()} dilanggar ({'; '.join(overrides)}). "
+            "Tambahkan --allow-preset-override hanya untuk ablasi/tuning di dev; "
+            "run resmi harus memakai preset."
+        )
+    resolved["preset"] = config_name
+    resolved["overrides"] = overrides
+    return resolved
 
 
 @dataclass(frozen=True)
@@ -114,16 +212,34 @@ class AdaptiveConfig:
     adalah ambang heuristik yang WAJIB dikalibrasi di split dev, bukan test.
     """
 
-    planner: str = "deterministic"
-    max_subqueries: int = 2
+    # 5.2: ``entity`` = planner deterministik berbasis leksikon korpus (nama MK, prodi, kode MK) yang tidak
+    # memecah nama MK pada kata "dan"; ``deterministic`` = pemecah klausa lama; ``llm`` = planner LLM;
+    # ``none`` = tanpa pemecahan (A6, kebijakan retrieval tetap).
+    planner: str = "entity"
+    max_subqueries: int = 3
     sufficiency_threshold: float = 0.5
-    max_retrieval_retries: int = 2
+    max_retrieval_retries: int = 1
     widen_factor: int = 2
     relax_filters_on_retry: bool = True
     use_verifier: bool = True
     claim_overlap_threshold: float = 0.5
     max_verify_repairs: int = 1
     force_abstain_on_fail: bool = True
+    # 5.1: ``verifier`` memilih verifier klaim. ``nli`` = verifier NLI independen (P9, default);
+    # ``lexical`` = overlap term lama (hanya untuk reproduksi). Ambang NLI WAJIB dikalibrasi di dev.
+    verifier: str = "nli"
+    nli_model: str = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+    nli_threshold: float = 0.5
+    nli_top_windows: int = 6
+    nli_window_sentences: int = 3
+    prune_answer: bool = True
+    max_quote_chars: int = 300
+    # 5.2: ``calibrated`` = bobot*mean_topN(rerank_prob) + (1-bobot)*cakupan_entitas; ``legacy`` = skor lama.
+    sufficiency: str = "calibrated"
+    sufficiency_rerank_weight: float = 0.6
+    sufficiency_top_n: int = 2
+    # 5.2: klaim yang menyebut nama MK/prodi harus didukung passage dengan nama MK/prodi yang sama.
+    check_attribution: bool = True
 
     def as_dict(self) -> Dict[str, Any]:
         return {
@@ -137,6 +253,17 @@ class AdaptiveConfig:
             "claim_overlap_threshold": self.claim_overlap_threshold,
             "max_verify_repairs": self.max_verify_repairs,
             "force_abstain_on_fail": self.force_abstain_on_fail,
+            "verifier": self.verifier,
+            "nli_model": self.nli_model,
+            "nli_threshold": self.nli_threshold,
+            "nli_top_windows": self.nli_top_windows,
+            "nli_window_sentences": self.nli_window_sentences,
+            "sufficiency": self.sufficiency,
+            "sufficiency_rerank_weight": self.sufficiency_rerank_weight,
+            "sufficiency_top_n": self.sufficiency_top_n,
+            "check_attribution": self.check_attribution,
+            "prune_answer": self.prune_answer,
+            "max_quote_chars": self.max_quote_chars,
         }
 
 
@@ -148,7 +275,7 @@ class SamplingParams:
     top_p: float = 0.95
     top_k: int = 20
     repeat_penalty: float = 1.0
-    num_ctx: int = 8192
+    num_ctx: int = DEFAULT_NUM_CTX
     num_predict: int = 768
     seed: int = 42
 
@@ -184,6 +311,15 @@ class GenerationConfig:
 
     model: str = DEFAULT_GENERATION_MODEL
     host: str = DEFAULT_OLLAMA_HOST
+    # Backend LLM: "ollama" (Ollama asli atau server PEFT lokal yang meniru API-nya; lokal) atau
+    # "openai" (vLLM atau server kompatibel-OpenAI; Colab). Kode, prompt, dan parser identik.
+    backend: str = "ollama"
+    api_base: str = "http://localhost:8000/v1"
+    # Decoding terpandu skema JSON kontrak (hanya backend "openai"). Mati secara default karena
+    # membuat "valid JSON" 100% secara paksa (lihat schema.contract_json_schema).
+    guided_json: bool = False
+    # True: item yang berisiko melewati konteks (pra-pemeriksaan token) menghentikan run, bukan hanya ditandai.
+    strict_context: bool = False
     request_timeout_s: float = 180.0
     keep_alive: str = "30m"
     think: bool = False
@@ -211,6 +347,8 @@ class GenerationConfig:
         return {
             "model": self.model,
             "host": self.host,
+            "backend": self.backend,
+            "guided_json": self.guided_json,
             "think": self.think,
             "json_mode": self.json_mode,
             "keep_alive": self.keep_alive,

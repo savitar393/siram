@@ -1,0 +1,65 @@
+{
+  "generated_at": "2026-12-19T14:30:52",
+  "sources": {
+    "corpus_structured": {
+      "records": 6291,
+      "with_pii": {
+        "nip": 0,
+        "email": 0,
+        "phone": 0
+      },
+      "path_b64": 0,
+      "examples": {}
+    },
+    "chunks_fixed_small": {
+      "records": 144713,
+      "with_pii": {
+        "nip": 0,
+        "email": 0,
+        "phone": 0
+      },
+      "path_b64": 0,
+      "examples": {}
+    },
+    "chunks_fixed_large": {
+      "records": 70327,
+      "with_pii": {
+        "nip": 0,
+        "email": 0,
+        "phone": 0
+      },
+      "path_b64": 0,
+      "examples": {}
+    },
+    "chunks_section_aware": {
+      "records": 93565,
+      "with_pii": {
+        "nip": 0,
+        "email": 0,
+        "phone": 0
+      },
+      "path_b64": 0,
+      "examples": {}
+    },
+    "chunks_hierarchical": {
+      "records": 200391,
+      "with_pii": {
+        "nip": 0,
+        "email": 0,
+        "phone": 0
+      },
+      "path_b64": 0,
+      "examples": {}
+    },
+    "benchmark": {
+      "records": 21,
+      "with_pii": {
+        "nip": 0,
+        "email": 0,
+        "phone": 0
+      },
+      "path_b64": 0,
+      "examples": {}
+    }
+  }
+}

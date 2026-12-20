@@ -63,14 +63,16 @@ class FakeRetriever:
 class B4ConfigTest(unittest.TestCase):
     def test_b4_registered_with_b2_prompt_and_retrieval(self) -> None:
         self.assertEqual(resolve_config_name("B4"), "b4")
-        self.assertEqual(prompt_id_for("b4"), "b2_naive_rag@v2")
+        self.assertEqual(prompt_id_for("b4"), "b2_rag@v3")
         self.assertTrue(allows_citations("b4"))
         self.assertTrue(requires_retrieval("b4"))
 
     def test_adaptive_config_defaults_are_recorded(self) -> None:
         data = AdaptiveConfig().as_dict()
-        self.assertEqual(data["planner"], "deterministic")
-        self.assertEqual(data["max_retrieval_retries"], 2)
+        self.assertEqual(data["planner"], "entity")
+        self.assertEqual(data["max_retrieval_retries"], 1)
+        self.assertEqual(data["sufficiency"], "calibrated")
+        self.assertTrue(data["check_attribution"])
         self.assertTrue(data["use_verifier"])
 
 
@@ -92,7 +94,7 @@ class QueryPlannerTest(unittest.TestCase):
             "pertanyaan panjang", None, AdaptiveConfig(planner="llm"), GenerationConfig(), client=client
         )
         self.assertEqual(plan.planner, "llm")
-        self.assertEqual(plan.subqueries, ["sub a", "sub b"])
+        self.assertEqual(plan.subqueries, ["pertanyaan panjang", "sub a", "sub b"])
 
     def test_llm_planner_falls_back_on_bad_json(self) -> None:
         client = MockOllamaClient(["bukan json"])
@@ -103,7 +105,7 @@ class QueryPlannerTest(unittest.TestCase):
             GenerationConfig(),
             client=client,
         )
-        self.assertEqual(plan.planner, "deterministic")
+        self.assertEqual(plan.planner, "entity")
         self.assertTrue(plan.subqueries)
 
 
@@ -124,6 +126,7 @@ class BoundedRetryTest(unittest.TestCase):
             retrieval=RetrievalConfig(top_k=2, use_query_filters=False),
             adaptive=AdaptiveConfig(
                 max_subqueries=1,
+                sufficiency="legacy",
                 sufficiency_threshold=0.8,
                 max_retrieval_retries=retries,
             ),
@@ -204,7 +207,7 @@ class ClaimVerifierTest(unittest.TestCase):
             "valid": False,
             "raw_output": "",
         }
-        cfg = GenerationConfig(adaptive=AdaptiveConfig(max_verify_repairs=0, force_abstain_on_fail=True))
+        cfg = GenerationConfig(adaptive=AdaptiveConfig(max_verify_repairs=0, force_abstain_on_fail=True, verifier="lexical"))
         result = _apply_verifier(
             outcome,
             passages=passages,

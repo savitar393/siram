@@ -190,12 +190,38 @@ def parse_model_output(
     return output, errors, {"json_found": True, "warnings": warnings, "raw_object": obj}
 
 
-def repair_instruction(errors: Sequence[str]) -> str:
-    """Pesan perbaikan yang dikirim ke model sekali bila output tidak valid."""
-    detail = "; ".join(errors) if errors else "format JSON tidak sesuai"
+TRUNCATION_REPAIR_NOTE = (
+    "Output sebelumnya TERPOTONG karena terlalu panjang (model menyalin passage terlalu banyak). "
+    "Ringkas: answer maksimal sekitar 100 kata, claims maksimal 4, citations maksimal 3, dan setiap "
+    "quote maksimal 200 karakter berupa potongan pendek VERBATIM (bukan seluruh passage atau tabel). "
+)
+
+
+def repair_instruction(
+    errors: Sequence[str],
+    citation_problems: Sequence[str] = (),
+    truncated: bool = False,
+) -> str:
+    """Pesan perbaikan yang dikirim ke model sekali bila output tidak valid atau sitasinya bermasalah.
+
+    ``truncated=True`` (panggilan pertama berhenti karena ``finish_reason=length``) menambah perintah
+    meringkas. Parser sengaja TIDAK menyelamatkan JSON terpotong (lihat :func:`extract_json_object`).
+    """
+    detail = "; ".join(errors) if errors else ("format JSON sesuai kontrak" if citation_problems else "format JSON tidak sesuai")
+    if citation_problems:
+        citation_note = (
+            f"Masalah sitasi: {'; '.join(citation_problems)}. Pada citations isi doc_id dengan penanda passage "
+            "yang ada (S1, S2, ...) dan salin quote PERSIS dari passage tanpa mengubah kata atau angka; "
+            "buang sitasi yang tidak dapat Anda kutip persis. "
+        )
+    else:
+        citation_note = ""
+    truncation_note = TRUNCATION_REPAIR_NOTE if truncated else ""
     return (
         "Output sebelumnya tidak memenuhi kontrak. "
         f"Masalah: {detail}. "
+        f"{truncation_note}"
+        f"{citation_note}"
         "Kirim ulang HANYA satu objek JSON dengan field: "
         "answer (string), claims (array string), citations (array objek {doc_id, section, quote}), "
         "valid_time (string), verdict ('supported' atau 'unknown'), abstain_reason (string). "
@@ -213,9 +239,64 @@ CONTRACT_FIELDS: Dict[str, str] = {
 }
 
 
-def contract_text() -> str:
-    """Deskripsi kontrak output yang disisipkan ke prompt (dipakai B0 dan B1)."""
+CONTRACT_FIELDS_V2: Dict[str, str] = {
+    "answer": (
+        "string, 1-2 kalimat Bahasa Indonesia (string kosong bila abstain). Bila sebagian aspek "
+        "pertanyaan tidak dapat dijawab, nyatakan di sini, bukan di claims"
+    ),
+    "claims": (
+        "array string berisi klaim faktual atomik yang mendukung answer; hanya klaim positif, "
+        "jangan memuat pernyataan 'tidak ditemukan'"
+    ),
+    "citations": "array objek {doc_id, section, quote}; kosongkan bila tidak ada bukti passage",
+    "valid_time": (
+        "versi dan tanggal efektif RPS yang dipakai menjawab, berformat \"YYYY-vN, efektif YYYY-MM-DD\" "
+        "(disalin dari 'Versi:' dan 'Efektif:' pada passage); wajib diisi bila pertanyaan menyangkut "
+        "versi, tanggal, atau keberlakuan RPS, selain itu string kosong"
+    ),
+    "verdict": "'supported' bila ada sitasi bukti, selain itu 'unknown'",
+    "abstain_reason": "string alasan tidak menjawab (wajib bila answer kosong)",
+}
+
+
+def contract_text(version: int = 1) -> str:
+    """Deskripsi kontrak output yang disisipkan ke prompt.
+
+    ``version=1`` dipertahankan persis agar fingerprint prompt lama (b0/b1 v1, b2 v1/v2)
+    tidak berubah; ``version=2`` dipakai prompt baru (P6).
+    """
+    fields = CONTRACT_FIELDS_V2 if version >= 2 else CONTRACT_FIELDS
     lines = ["Kembalikan SATU objek JSON dengan field berikut:"]
-    for field_name, description in CONTRACT_FIELDS.items():
+    for field_name, description in fields.items():
         lines.append(f"- {field_name}: {description}")
     return "\n".join(lines)
+
+
+def contract_json_schema() -> Dict[str, Any]:
+    """JSON Schema kontrak output untuk decoding terpandu (vLLM ``json_schema``).
+
+    Opsional dan MATI secara default: dengan decoding terpandu, "valid JSON" menjadi 100% secara
+    paksa sehingga kriteria ADR-01 (valid-JSON B0 di dev) harus diukur tanpanya.
+    """
+    string = {"type": "string"}
+    return {
+        "type": "object",
+        "properties": {
+            "answer": string,
+            "claims": {"type": "array", "items": string},
+            "citations": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"doc_id": string, "section": string, "quote": string},
+                    "required": ["doc_id", "section", "quote"],
+                    "additionalProperties": False,
+                },
+            },
+            "valid_time": string,
+            "verdict": {"type": "string", "enum": list(VALID_VERDICTS)},
+            "abstain_reason": string,
+        },
+        "required": list(CONTRACT_FIELDS),
+        "additionalProperties": False,
+    }

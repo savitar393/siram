@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-import math
 import re
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from siram.retrieval.api import RPSRetrieverAPI, restrict_filters_to_query
+from siram.eval import ir_metrics
+from siram.retrieval.api import RPSRetrieverAPI
+from siram.retrieval.query_filters import resolve_query_filters
+
+
+def _binary_gains(relevant_doc_ids: Sequence[str]) -> Dict[str, int]:
+    return {str(doc_id): 1 for doc_id in relevant_doc_ids}
 
 
 def compute_recall_at_k(
@@ -17,11 +22,10 @@ def compute_recall_at_k(
     relevant_doc_ids: List[str],
     k: int,
 ) -> float:
-    if not relevant_doc_ids:
-        return 0.0
-    top_k_set = set(retrieved_doc_ids[:k])
-    rel_set = set(relevant_doc_ids)
-    return len(top_k_set.intersection(rel_set)) / len(rel_set)
+    """Pembungkus tipis ``ir_metrics.recall_at_k`` (gain biner, daftar didedup)."""
+    return ir_metrics.recall_at_k(
+        list(dict.fromkeys(retrieved_doc_ids)), _binary_gains(relevant_doc_ids), k
+    )
 
 
 def compute_mrr_at_k(
@@ -29,11 +33,10 @@ def compute_mrr_at_k(
     relevant_doc_ids: List[str],
     k: int = 10,
 ) -> float:
-    rel_set = set(relevant_doc_ids)
-    for rank_idx, doc_id in enumerate(retrieved_doc_ids[:k], start=1):
-        if doc_id in rel_set:
-            return 1.0 / rank_idx
-    return 0.0
+    """Pembungkus tipis ``ir_metrics.mrr_at_k``."""
+    return ir_metrics.mrr_at_k(
+        list(dict.fromkeys(retrieved_doc_ids)), _binary_gains(relevant_doc_ids), k
+    )
 
 
 def compute_ndcg_at_k(
@@ -41,16 +44,10 @@ def compute_ndcg_at_k(
     relevant_doc_ids: List[str],
     k: int = 10,
 ) -> float:
-    rel_set = set(relevant_doc_ids)
-    dcg = 0.0
-    for rank_idx, doc_id in enumerate(retrieved_doc_ids[:k], start=1):
-        if doc_id in rel_set:
-            dcg += 1.0 / math.log2(rank_idx + 1)
-    ideal_hits = min(len(rel_set), k)
-    if ideal_hits == 0:
-        return 0.0
-    idcg = sum(1.0 / math.log2(i + 1) for i in range(1, ideal_hits + 1))
-    return dcg / idcg if idcg > 0 else 0.0
+    """Pembungkus tipis ``ir_metrics.ndcg_at_k`` (gain biner; daftar didedup agar nDCG <= 1)."""
+    return ir_metrics.ndcg_at_k(
+        list(dict.fromkeys(retrieved_doc_ids)), _binary_gains(relevant_doc_ids), k
+    )
 
 
 def _norm_ws(text: str) -> str:
@@ -136,95 +133,68 @@ def evaluate_retrieval_pipeline(
     candidate_k: int = 25,
     rrf_k: int = 60,
     context_top_k: int = 5,
+    qrels: Optional[Mapping[str, ir_metrics.QueryQrels]] = None,
+    depth: int = 50,
 ) -> Tuple[Dict[str, float], pd.DataFrame]:
-    """Evaluasi pipeline retrieval pada daftar benchmark queries dan kembalikan ringkasan metrik."""
+    """Evaluasi pipeline retrieval dengan aturan tunggal ``eval.ir_metrics``.
+
+    ``qrels``: hasil ``ir_metrics.load_qrels``; bila ``None`` diturunkan dari record
+    benchmark (primary = level 2, relevant = level 1). Query unanswerable tidak dinilai.
+    ``depth``: jumlah chunk yang diambil sebelum dedup per dokumen. Nilainya sama
+    untuk semua strategi supaya cutoff @k (k dokumen unik) adil.
+    """
     per_query_records: List[Dict[str, Any]] = []
+    skipped = 0
 
     for q_item in benchmark_queries:
-        if q_item.get("answerability") == "unanswerable":
+        query_id = str(q_item["query_id"])
+        query_qrels = (qrels or {}).get(query_id) or ir_metrics.qrels_from_record(q_item)
+        if not query_qrels.scored:
+            skipped += 1
             continue
         q_text = q_item["query"]
-        rel_ids = q_item.get("relevant_doc_ids", [])
-        if not rel_ids:
-            continue
-        active_filters = (
-            restrict_filters_to_query(q_item.get("filters"), q_text) if use_filters else None
-        )
+        active_filters = resolve_query_filters(q_text, enabled=use_filters)
 
         t0 = time.perf_counter()
         chunk_hits = api.search(
             query=q_text,
-            top_k=10,
+            top_k=depth,
             mode=mode,
             filters=active_filters,
-            candidate_k=candidate_k,
+            candidate_k=max(candidate_k, depth),
             rrf_k=rrf_k,
             dedup_by_doc=False,
             expand_parent=True,
         )
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        seen_docs = set()
-        retrieved_doc_ids: List[str] = []
-        for h in chunk_hits:
-            did = h["doc_id"]
-            if did not in seen_docs:
-                seen_docs.add(did)
-                retrieved_doc_ids.append(did)
-
-        r5 = compute_recall_at_k(retrieved_doc_ids, rel_ids, k=5)
-        r10 = compute_recall_at_k(retrieved_doc_ids, rel_ids, k=10)
-        ndcg10 = compute_ndcg_at_k(retrieved_doc_ids, rel_ids, k=10)
-        mrr10 = compute_mrr_at_k(retrieved_doc_ids, rel_ids, k=10)
-        passage_r10 = compute_passage_recall_at_k(
-            hits=chunk_hits,
-            relevant_doc_ids=rel_ids,
-            target_section=q_item.get("target_section"),
-            relevant_passage_ids=q_item.get("relevant_passage_ids"),
-            evidence_spans=q_item.get("evidence_spans"),
-            k=10,
-        )
-        ctx_words = _measure_context_words(chunk_hits, context_top_k=context_top_k)
-
-        per_query_records.append(
+        scores = ir_metrics.evaluate_query(chunk_hits, query_qrels)
+        assert scores is not None  # sudah disaring oleh .scored
+        scores.update(
             {
-                "query_id": q_item["query_id"],
-                "query_type": q_item.get("query_type", ""),
+                "query_type": q_item.get("query_type", q_item.get("slice", "")),
                 "query": q_text,
-                "relevant_doc_ids": rel_ids,
-                "top1_retrieved": retrieved_doc_ids[0] if retrieved_doc_ids else None,
-                "Recall@5": r5,
-                "Recall@10": r10,
-                "Passage_Recall@10": passage_r10,
-                "nDCG@10": ndcg10,
-                "MRR@10": mrr10,
-                "context_words_top5": ctx_words,
+                "relevant_doc_ids": sorted(query_qrels.gains),
+                "filters_used": active_filters or {},
+                "context_words_top5": _measure_context_words(chunk_hits, context_top_k=context_top_k),
                 "latency_ms": latency_ms,
             }
         )
+        per_query_records.append(scores)
 
     df_q = pd.DataFrame(per_query_records)
+    summary: Dict[str, float] = ir_metrics.summarize(per_query_records)
     if df_q.empty:
-        summary = {
-            "Recall@5": 0.0,
-            "Recall@10": 0.0,
-            "Passage_Recall@10": 0.0,
-            "nDCG@10": 0.0,
-            "MRR@10": 0.0,
-            "Avg_Context_Words": 0.0,
-            "Est_Context_Tokens": 0.0,
-            "Avg_Latency_ms": 0.0,
-        }
+        summary.update({"Avg_Context_Words": 0.0, "Est_Context_Tokens": 0.0, "Avg_Latency_ms": 0.0})
     else:
         avg_ctx_words = float(df_q["context_words_top5"].mean())
-        summary = {
-            "Recall@5": round(float(df_q["Recall@5"].mean()), 4),
-            "Recall@10": round(float(df_q["Recall@10"].mean()), 4),
-            "Passage_Recall@10": round(float(df_q["Passage_Recall@10"].mean()), 4),
-            "nDCG@10": round(float(df_q["nDCG@10"].mean()), 4),
-            "MRR@10": round(float(df_q["MRR@10"].mean()), 4),
-            "Avg_Context_Words": round(avg_ctx_words, 1),
-            "Est_Context_Tokens": round(avg_ctx_words * 1.35, 1),
-            "Avg_Latency_ms": round(float(df_q["latency_ms"].mean()), 2),
-        }
+        summary.update(
+            {
+                "Avg_Context_Words": round(avg_ctx_words, 1),
+                "Est_Context_Tokens": round(avg_ctx_words * 1.35, 1),
+                "Avg_Latency_ms": round(float(df_q["latency_ms"].mean()), 2),
+            }
+        )
+    summary["N_Queries_Scored"] = float(len(per_query_records))
+    summary["N_Queries_Skipped"] = float(skipped)
     return summary, df_q

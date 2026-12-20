@@ -50,6 +50,33 @@ def _apply_chat_template(tokenizer: Any, messages: Sequence[Dict[str, str]]) -> 
         return tokenizer.apply_chat_template(messages, **kwargs)
 
 
+def finish_reason_for(
+    completion_tokens: int,
+    max_new_tokens: int,
+    last_token_id: "int | None",
+    eos_ids: Sequence[int],
+) -> str:
+    """``"length"`` bila generasi berhenti karena batas token (bukan karena token akhir)."""
+    if completion_tokens >= max_new_tokens and (last_token_id is None or int(last_token_id) not in set(eos_ids)):
+        return "length"
+    return "stop"
+
+
+def prompt_truncation(original_tokens: int, num_ctx: int) -> bool:
+    """Prompt dipotong dari kiri oleh tokenizer bila melebihi ``num_ctx`` (system/few-shot hilang)."""
+    return int(original_tokens) > int(num_ctx)
+
+
+def format_report(requested: Any) -> Dict[str, Any]:
+    """Laporan jujur soal ``format`` yang diminta klien.
+
+    Server ini memakai ``model.generate`` biasa dan TIDAK menegakkan format JSON (Ollama dan vLLM
+    menegakkannya lewat decoding terkendala). Klien membaca ``format_enforced`` agar run yang meminta
+    JSON tetapi tidak mendapatkannya ditandai, bukan dianggap setara dengan Colab/vLLM.
+    """
+    return {"format_requested": requested, "format_enforced": False}
+
+
 def _eos_ids(tokenizer: Any) -> List[int]:
     ids: List[int] = []
     if tokenizer.eos_token_id is not None:
@@ -155,6 +182,7 @@ class PeftChatModel:
         seed = int(options.get("seed", 42))
 
         text = _apply_chat_template(self.tokenizer, messages)
+        original_tokens = len(self.tokenizer(text, add_special_tokens=False)["input_ids"])
         encoded = self.tokenizer(
             text,
             return_tensors="pt",
@@ -198,6 +226,7 @@ class PeftChatModel:
 
         new_tokens = output[0, prompt_tokens:]
         completion_tokens = int(new_tokens.shape[0])
+        last_token = int(new_tokens[-1]) if completion_tokens else None
         content = self.tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
         now_ns = int(time.time_ns())
         return {
@@ -205,7 +234,10 @@ class PeftChatModel:
             "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "message": {"role": "assistant", "content": content},
             "done": True,
-            "done_reason": "stop",
+            "done_reason": finish_reason_for(completion_tokens, max_new_tokens, last_token, self.eos_token_ids),
+            # Bidang tambahan (bukan bagian API Ollama): dibaca OllamaClient untuk pengaman konteks.
+            "prompt_truncated": prompt_truncation(original_tokens, num_ctx),
+            "prompt_tokens_original": original_tokens,
             "total_duration": int(elapsed * 1e9),
             "load_duration": 0,
             "prompt_eval_count": prompt_tokens,
@@ -249,6 +281,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not isinstance(messages, list) or not messages:
                 raise ValueError("messages kosong")
             result = self.server.model.chat(messages, options)
+            result.update(format_report(payload.get("format")))
             self._send(200, result)
         except Exception as exc:  # noqa: BLE001
             self._send(500, {"error": str(exc)})

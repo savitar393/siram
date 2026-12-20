@@ -43,7 +43,7 @@ class VerifierAndParseCitationResetTest(unittest.TestCase):
             "n_citations_accepted": 1,
             "n_citations_verified": 1,
         }
-        cfg = GenerationConfig(adaptive=AdaptiveConfig(max_verify_repairs=0, force_abstain_on_fail=True))
+        cfg = GenerationConfig(adaptive=AdaptiveConfig(max_verify_repairs=0, force_abstain_on_fail=True, verifier="lexical"))
         res = _apply_verifier(
             outcome,
             passages=[passage],
