@@ -41,7 +41,8 @@ from siram.generation.fewshot import (
     load_split_records,
 )
 from siram.generation.prompts import build_messages, get_prompt, prompt_metadata
-from siram.generation.rag import RagRetriever, build_context, rewrite_citations
+from siram.generation.nli import NLIScorer, verify_with_nli
+from siram.generation.rag import RagRetriever, _quote_supported, build_context, rewrite_citations
 from siram.generation.adaptive import (
     build_verifier_instruction,
     run_adaptive_retrieval,
@@ -170,13 +171,21 @@ def _call_with_repair(
     # Repair dipicu galat skema ATAU masalah sitasi (penanda tak dikenal / kutipan tidak verbatim).
     # Masalah sitasi hanya relevan bila konfigurasi mengizinkan sitasi.
     first_citation_problems = list(citation_problems) if (allow_citations and citation_rewriter) else []
+    first_truncated = first.finish_reason == "length"
     trigger = "errors" if errors else ("citation_problems" if first_citation_problems else "")
+    if errors and first_truncated:
+        trigger = "truncated"
     repair_adopted = False
     if trigger and attempts > 0:
         repair_messages = list(messages)
         repair_messages.append({"role": "assistant", "content": first.content})
         repair_messages.append(
-            {"role": "user", "content": repair_instruction(errors, first_citation_problems)}
+            {
+                "role": "user",
+                "content": repair_instruction(
+                    errors, first_citation_problems, truncated=bool(errors and first_truncated)
+                ),
+            }
         )
         repair_result = client.chat(
             repair_messages,
@@ -251,11 +260,28 @@ def _apply_verifier(
     client: Any,
     allow_citations: bool,
     citation_rewriter=None,
+    nli_scorer: Optional[NLIScorer] = None,
 ) -> Dict[str, Any]:
     """Verifikasi klaim B4 + satu repair terbatas + abstain bila tetap gagal."""
     adaptive = run_cfg.adaptive
     if not adaptive.use_verifier:
         return outcome
+    if adaptive.verifier == "nli":
+        if nli_scorer is None:
+            raise GenerationError(
+                "adaptive.verifier='nli' butuh penilai NLI (argumen `nli_scorer`); "
+                "gunakan --verifier lexical untuk verifier leksikal lama."
+            )
+        return _apply_nli_verifier(
+            outcome,
+            passages=passages,
+            messages=messages,
+            run_cfg=run_cfg,
+            client=client,
+            allow_citations=allow_citations,
+            citation_rewriter=citation_rewriter,
+            nli_scorer=nli_scorer,
+        )
 
     verification = verify_claims(outcome.get("parsed"), passages, adaptive.claim_overlap_threshold)
 
@@ -330,6 +356,129 @@ def _apply_verifier(
     return outcome
 
 
+def _nli_verify_outcome(outcome: Dict[str, Any], passages: Sequence[Any], adaptive: Any, nli_scorer: NLIScorer):
+    return verify_with_nli(
+        outcome.get("parsed"),
+        passages,
+        nli_scorer,
+        quote_checker=_quote_supported,
+        threshold=adaptive.nli_threshold,
+        top_windows=adaptive.nli_top_windows,
+        window_sentences=adaptive.nli_window_sentences,
+        prune_answer=adaptive.prune_answer,
+        max_quote_chars=adaptive.max_quote_chars,
+        check_attribution_enabled=bool(getattr(adaptive, "check_attribution", False)),
+    )
+
+
+def _apply_nli_verifier(
+    outcome: Dict[str, Any],
+    *,
+    passages: Sequence[Any],
+    messages: List[Dict[str, str]],
+    run_cfg: GenerationConfig,
+    client: Any,
+    allow_citations: bool,
+    citation_rewriter,
+    nli_scorer: NLIScorer,
+) -> Dict[str, Any]:
+    """Verifier NLI (P9): pangkas selektif; repair 1x HANYA bila 0 unit didukung; jangan repair abstain."""
+    adaptive = run_cfg.adaptive
+    parsed = outcome.get("parsed")
+    outcome.setdefault("adaptive_repairs", 0)
+    if not isinstance(parsed, dict) or not str(parsed.get("answer") or "").strip():
+        # P9(b): output yang sudah abstain/tidak valid tidak diverifikasi dan tidak di-repair.
+        outcome["verifier_passed"] = True
+        outcome["verifier_skipped"] = "already_abstained" if isinstance(parsed, dict) else "no_parsed_output"
+        outcome["n_claims"] = outcome["n_claims_verified"] = 0
+        outcome["unsupported_claims"] = []
+        return outcome
+
+    verification = _nli_verify_outcome(outcome, passages, adaptive, nli_scorer)
+
+    if (
+        not verification.verifier_passed
+        and adaptive.max_verify_repairs > 0
+        and outcome.get("valid")
+    ):
+        # P9(c): kirim output ter-parse TERBARU (bukan raw_output yang mungkin terpotong).
+        repair_messages = list(messages)
+        repair_messages.append(
+            {"role": "assistant", "content": json.dumps(parsed, ensure_ascii=False)}
+        )
+        repair_messages.append(
+            {"role": "user", "content": build_verifier_instruction(verification.unsupported_claims)}
+        )
+        try:
+            repaired = _call_with_repair(
+                client,
+                repair_messages,
+                run_cfg,
+                json_mode=run_cfg.json_mode,
+                allow_citations=allow_citations,
+                citation_rewriter=citation_rewriter,
+            )
+        except GenerationError:
+            repaired = None
+        if repaired is not None and repaired.get("valid") and isinstance(repaired.get("parsed"), dict):
+            for key in ("prompt_tokens", "completion_tokens"):
+                repaired[key] = int(repaired.get(key) or 0) + int(outcome.get(key) or 0)
+            for key in ("total_s", "eval_s"):
+                repaired[key] = float(repaired.get(key) or 0.0) + float(outcome.get(key) or 0.0)
+            repaired["tokens_per_second"] = (
+                round(repaired["completion_tokens"] / repaired["eval_s"], 3) if repaired["eval_s"] > 0 else 0.0
+            )
+            repaired["adaptive_repairs"] = 1
+            repaired["finish_reasons"] = list(outcome.get("finish_reasons") or []) + list(repaired.get("finish_reasons") or [])
+            for flag in ("output_truncated", "prompt_truncated", "json_unenforced"):
+                repaired[flag] = bool(outcome.get(flag) or repaired.get(flag))
+            repaired["max_call_tokens"] = max(
+                int(outcome.get("max_call_tokens") or 0), int(repaired.get("max_call_tokens") or 0)
+            )
+            outcome = repaired
+            parsed = outcome.get("parsed")
+            verification = _nli_verify_outcome(outcome, passages, adaptive, nli_scorer)
+
+    outcome["n_claims"] = verification.n_claims
+    outcome["n_claims_verified"] = verification.n_claims_supported
+    outcome["unsupported_claims"] = verification.unsupported_claims
+    outcome["verifier_passed"] = verification.verifier_passed
+    outcome["verifier"] = {
+        "kind": "nli",
+        "model": adaptive.nli_model,
+        "threshold": adaptive.nli_threshold,
+        "premise_scope": verification.premise_scope,
+        "n_premise_texts": verification.n_premise_texts,
+        "claims": [j.as_dict() for j in verification.claims],
+        "sentences": [j.as_dict() for j in verification.sentences],
+        "n_sentences": verification.n_sentences,
+        "n_sentences_supported": verification.n_sentences_supported,
+        "quotes_trimmed": verification.quotes_trimmed,
+        "attribution_rejected": verification.attribution_rejected,
+        "answer_pruned": verification.answer_pruned,
+        "answer_prune_skipped": verification.answer_prune_skipped,
+    }
+    outcome.setdefault("adaptive_repairs", 0)
+
+    if verification.verifier_passed and verification.pruned is not None:
+        outcome["parsed"] = verification.pruned
+    elif not verification.verifier_passed and adaptive.force_abstain_on_fail and isinstance(outcome.get("parsed"), dict):
+        abstained = dict(outcome["parsed"])
+        abstained["answer"] = ""
+        abstained["claims"] = []
+        abstained["abstain_reason"] = (
+            str(abstained.get("abstain_reason") or "").strip()
+            or "verifier NLI: tidak ada klaim yang didukung passage"
+        )
+        abstained["verdict"] = "unknown"
+        abstained["citations"] = []
+        outcome["parsed"] = abstained
+        outcome["n_citations_accepted"] = 0
+        outcome["n_citations_verified"] = 0
+        outcome["verifier_abstained"] = True
+    return outcome
+
+
 def _safe_server_info(client: Any) -> Dict[str, Any]:
     """Identitas server untuk manifest; tidak pernah menggagalkan run."""
     getter = getattr(client, "server_info", None)
@@ -376,6 +525,7 @@ def run_generation(
     on_run_complete: Optional[Callable[[RunSummary], None]] = None,
     retrieval_preset: Optional[Dict[str, Any]] = None,
     token_counter: Optional[Callable[[str], int]] = None,
+    nli_scorer: Optional[NLIScorer] = None,
 ) -> List[RunSummary]:
     """Jalankan ``runs`` run independen untuk satu konfigurasi B pada satu split."""
     config_name = resolve_config_name(config_name)
@@ -594,6 +744,7 @@ def run_generation(
                     client=active_client,
                     allow_citations=allow_citations,
                     citation_rewriter=rewriter,
+                    nli_scorer=nli_scorer,
                 )
             row = {
                 "schema_version": RESULT_SCHEMA_VERSION,
@@ -612,7 +763,7 @@ def run_generation(
                 "retrieval_s": round(retrieval_s, 4),
                 "retrieval_error": retrieval_error,
                 "filters_used": filters or None,
-                "retrieved": [passage.as_dict() for passage in passages],
+                "retrieved": [passage.as_dict(include_text=True) for passage in passages],
                 "n_retrieved": len(passages),
                 # A7: "budget" = token konteks retrieval; total prompt (prompt_tokens, dari klien) dicatat
                 # terpisah. context_tokens terisi bila `token_counter` (tokenizer model) diberikan.
@@ -633,6 +784,9 @@ def run_generation(
                     adaptive_result.sufficiency_scores if adaptive_result else []
                 )
                 row["n_subqueries"] = adaptive_result.n_subqueries if adaptive_result else 0
+                row["subqueries"] = adaptive_result.plan.subqueries if adaptive_result else []
+                row["n_entities"] = len(adaptive_result.plan.entities) if adaptive_result else 0
+                row["sufficiency_features"] = adaptive_result.attempt_features if adaptive_result else []
                 row["planner"] = (
                     adaptive_result.plan.planner if adaptive_result else run_cfg.adaptive.planner
                 )

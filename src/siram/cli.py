@@ -15,6 +15,8 @@ from siram.config import (
     DEFAULT_CHUNKING_STRATEGIES,
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_GENERATION_MODEL,
+    DEFAULT_NLI_JUDGE_MODEL,
+    DEFAULT_NLI_VERIFIER_MODEL,
     DEFAULT_OLLAMA_HOST,
     DEFAULT_QDRANT_URL,
     DEFAULT_RERANKER_MODEL,
@@ -48,7 +50,12 @@ from siram.ingestion.corpus import (
     save_source_register,
 )
 from siram.ingestion.scanner import scan_dataset_directory, select_stratified_sample
-from siram.generation.config import DEFAULT_MAX_CHARS_PER_PARENT, DEFAULT_MAX_CHARS_PER_PASSAGE, DEFAULT_NUM_CTX
+from siram.generation.config import (
+    DEFAULT_MAX_CHARS_PER_PARENT,
+    DEFAULT_MAX_CHARS_PER_PASSAGE,
+    DEFAULT_NUM_CTX,
+    uses_adaptive,
+)
 from siram.io_utils import compute_file_sha256, directory_size_mb, file_size_mb, read_json, write_json
 from siram.retrieval.api import RPSRetrieverAPI
 from siram.retrieval.chunking import (
@@ -712,14 +719,34 @@ def cmd_generate(args: argparse.Namespace) -> int:
         ),
         adaptive=AdaptiveConfig(
             planner=args.planner,
+            sufficiency=args.sufficiency,
+            sufficiency_rerank_weight=args.sufficiency_rerank_weight,
+            check_attribution=not args.no_attribution_check,
             sufficiency_threshold=args.adaptive_sufficiency_threshold,
             max_retrieval_retries=args.adaptive_max_retries,
             claim_overlap_threshold=args.claim_overlap_threshold,
             max_verify_repairs=args.adaptive_max_verify_repairs,
             force_abstain_on_fail=not args.no_force_abstain,
             use_verifier=not args.no_verifier,
+            verifier=args.verifier,
+            nli_model=args.nli_model,
+            nli_threshold=args.nli_threshold,
+            nli_top_windows=args.nli_top_windows,
+            prune_answer=not args.no_prune_answer,
+            max_quote_chars=args.max_quote_chars,
         ),
     )
+    if getattr(args, "probe_retrieval", False):
+        from siram.generation.probe import run_retrieval_probe
+
+        out = Path(args.probe_output) if args.probe_output else Path(args.results_dir) / f"probe_{args.split}.jsonl"
+        try:
+            rows = run_retrieval_probe(config, args.split, out, limit=args.limit)
+        except (FileNotFoundError, RagError, ValueError) as exc:
+            print(f"[ERROR] {exc}")
+            return 1
+        print(f"Probe selesai: {len(rows)} query -> {out}")
+        return 0
     from siram.generation.tokens import TokenizerUnavailable, resolve_token_counter
 
     try:
@@ -734,6 +761,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
             return 1
     elif not token_counter.exact:
         print("[PERINGATAN] Penghitung token hanya perkiraan; jangan dipakai untuk run resmi.")
+    nli_scorer = None
+    if (
+        uses_adaptive(args.config)
+        and config.adaptive.use_verifier
+        and config.adaptive.verifier == "nli"
+    ):
+        from siram.generation.nli import HFNLIScorer
+
+        nli_scorer = HFNLIScorer(config.adaptive.nli_model, device=args.nli_device)
+        print(f"Verifier NLI: {config.adaptive.nli_model} (threshold={config.adaptive.nli_threshold})")
     try:
         summaries = run_generation(
             config_name=args.config,
@@ -748,6 +785,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
             show_progress=not args.no_progress,
             retrieval_preset=preset,
             token_counter=token_counter,
+            nli_scorer=nli_scorer,
         )
     except (FileNotFoundError, FewShotLeakageError, GenerationError, RagError, ValueError) as exc:
         print(f"[ERROR] {exc}")
@@ -799,6 +837,37 @@ def cmd_eval_answer(args: argparse.Namespace) -> int:
             f"temporal={_mean('headline.Temporal_Accuracy')}"
         )
     print(f"\nLaporan: {report.get('output_dir')}")
+    return 0
+
+
+def cmd_judge_claims(args: argparse.Namespace) -> int:
+    """Penilai klaim independen (5.1): tulis judgements.jsonl per run; eval-answer menggabungkannya."""
+    from siram.eval.claim_judge import JudgementError, dumps, judge_results
+    from siram.generation.nli import HFNLIScorer
+
+    scorer = HFNLIScorer(args.judge_model, device=args.device)
+    try:
+        summary = judge_results(
+            Path(args.results_dir),
+            args.configs,
+            scorer,
+            judge_meta={"model": args.judge_model, "revision": scorer.revision},
+            threshold=args.threshold,
+            top_windows=args.top_windows,
+        )
+    except (JudgementError, FileNotFoundError) as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    summary["judge"] = scorer.describe()
+    out = Path(args.output) if args.output else Path(args.results_dir) / "judge_summary.json"
+    out.write_text(dumps(summary), encoding="utf-8")
+    for config, runs in summary["configs"].items():
+        for run in runs:
+            print(
+                f"- {config} {Path(run['run_dir']).name}: {run['n_judged_items']} item dinilai | "
+                f"klaim={run['n_claims']} | Unsupported_Claim_Rate={run['unsupported_claim_rate']}"
+            )
+    print(f"Ringkasan: {out}")
     return 0
 
 
@@ -1202,15 +1271,44 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument(
         "--planner",
         type=str,
-        choices=["deterministic", "llm"],
-        default="deterministic",
-        help="Cara query planner B4 memecah pertanyaan (default: deterministic)",
+        choices=["entity", "deterministic", "llm", "none"],
+        default="entity",
+        help="Cara query planner B4 (default: entity = berbasis leksikon korpus; llm = planner LLM; none = tanpa pemecahan, untuk A6 kebijakan tetap)",
+    )
+    p_gen.add_argument(
+        "--sufficiency",
+        type=str,
+        choices=["calibrated", "legacy"],
+        default="calibrated",
+        help="Skor kecukupan bukti B4 (calibrated = rerank_prob + cakupan entitas)",
+    )
+    p_gen.add_argument(
+        "--sufficiency-rerank-weight",
+        type=float,
+        default=0.6,
+        help="Bobot rerank_prob pada skor kecukupan terkalibrasi (sisanya cakupan entitas)",
+    )
+    p_gen.add_argument(
+        "--no-attribution-check",
+        action="store_true",
+        help="Matikan pemeriksaan atribusi MK/prodi pada verifier NLI (untuk ablation)",
+    )
+    p_gen.add_argument(
+        "--probe-retrieval",
+        action="store_true",
+        help="Hanya jalankan probe retrieval B4 (tanpa generasi) untuk kalibrasi ambang; split train/dev saja",
+    )
+    p_gen.add_argument(
+        "--probe-output",
+        type=str,
+        default=None,
+        help="Berkas JSONL keluaran probe (default: <results-dir>/probe_<split>.jsonl)",
     )
     p_gen.add_argument(
         "--adaptive-max-retries",
         type=int,
-        default=2,
-        help="Batas retry retrieval B4 saat bukti belum cukup",
+        default=1,
+        help="Batas retry retrieval B4 saat bukti belum cukup (desain: maks 1x)",
     )
     p_gen.add_argument(
         "--adaptive-sufficiency-threshold",
@@ -1240,10 +1338,36 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Matikan claim verifier B4 (untuk ablation A3)",
     )
+    p_gen.add_argument(
+        "--verifier",
+        type=str,
+        choices=["nli", "lexical"],
+        default="nli",
+        help="Verifier klaim B4: nli (independen, default) atau lexical (lama, hanya untuk reproduksi)",
+    )
+    p_gen.add_argument("--nli-model", type=str, default=DEFAULT_NLI_VERIFIER_MODEL, help="Model NLI verifier B4")
+    p_gen.add_argument("--nli-threshold", type=float, default=0.5, help="Ambang entailment verifier (kalibrasi di dev)")
+    p_gen.add_argument("--nli-top-windows", type=int, default=6, help="Jendela terbaik per klaim yang dinilai NLI")
+    p_gen.add_argument("--nli-device", type=str, default=None, help="cuda/cpu (default: otomatis)")
+    p_gen.add_argument("--no-prune-answer", action="store_true", help="Jangan pangkas kalimat jawaban tak didukung (hanya klaim)")
+    p_gen.add_argument("--max-quote-chars", type=int, default=300, help="Pangkas kutipan lebih panjang dari ini (verifier)")
     p_gen.add_argument("--embedding-model", type=str, default=DEFAULT_EMBEDDING_MODEL)
     p_gen.add_argument("--reranker-model", type=str, default=DEFAULT_RERANKER_MODEL)
     p_gen.add_argument("--no-progress", action="store_true")
     p_gen.set_defaults(func=cmd_generate)
+
+    p_judge = sub.add_parser(
+        "judge-claims",
+        help="Nilai klaim/kalimat jawaban dengan penilai NLI independen -> run_*/judgements.jsonl",
+    )
+    p_judge.add_argument("--results-dir", type=str, required=True)
+    p_judge.add_argument("--configs", nargs="+", required=True)
+    p_judge.add_argument("--judge-model", type=str, default=DEFAULT_NLI_JUDGE_MODEL)
+    p_judge.add_argument("--threshold", type=float, default=0.5)
+    p_judge.add_argument("--top-windows", type=int, default=6)
+    p_judge.add_argument("--device", type=str, default=None)
+    p_judge.add_argument("--output", type=str, default=None, help="Ringkasan JSON (default: <results-dir>/judge_summary.json)")
+    p_judge.set_defaults(func=cmd_judge_claims)
 
     p_eans = sub.add_parser("eval-answer", help="Hitung metrik jawaban B0/B1 + variance dan tulis laporan")
     p_eans.add_argument("--results-dir", type=str, default="results")

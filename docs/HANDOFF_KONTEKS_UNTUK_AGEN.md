@@ -1,14 +1,17 @@
 # HANDOFF: Konteks lengkap proyek SIRAM untuk agen berikutnya
 
-Dibuat: 2026-12-19. Ditulis oleh agen sebelumnya (Claude) agar agen lain (Orca / Antigravity / lainnya) dapat melanjutkan **tanpa riwayat percakapan**. Bahasa kerja dengan pengguna: **Bahasa Indonesia**.
+Dibuat: 2026-12-19; diperbarui 2026-12-20 (Fase 4 ditutup; Fase 5.1 selesai dan dijalankan di Colab; Fase 5.2 selesai lokal). Ditulis oleh agen sebelumnya (Claude) agar agen lain (Orca / Antigravity / lainnya) dapat melanjutkan **tanpa riwayat percakapan**. Bahasa kerja dengan pengguna: **Bahasa Indonesia**.
 
-> Status satu kalimat: **Fase 1, 2, dan 3 selesai; berikutnya Fase 4** (A2/A1 retrieval, lalu B0, B1, B2, B3a, B3 di split dev, semuanya di Colab). Ada tiga pekerjaan kecil yang harus dibereskan sebelum Fase 4 (§9).
+> Status satu kalimat: **Fase 1 sampai 4 selesai** (Fase 4 ditutup dengan pengecualian terdokumentasi, desain §9.11 Q); **Fase 5.1 selesai** (verifier NLI + penilai klaim; hasil Colab dan validasi label Claude di desain §9.11 S1/S1b: NLI jarang membuang klaim benar tetapi meloloskan klaim salah-atribusi); **Fase 5.2 selesai lokal** (planner entitas, kecukupan terkalibrasi, retry 1×, pemeriksaan atribusi MK/prodi, probe kalibrasi; desain §9.11 S2; 433 tes); berikutnya notebook `04_Phase5_2_Adaptive_Calibration.ipynb` di Colab (retrieval saja), lalu 5.3 (B4, A3, A6). Semua angka resmi hanya dari Colab dev; dev 16 query itu bising (rerun identik bergeser sampai 0,037 Composite).
 
 ## 0. Urutan baca
+
+> **Untuk melanjutkan Fase 5.2b sampai 9, baca lebih dulu `PANDUAN_LANJUT_FASE5_DST.md` (folder yang sama, `docs/`): panduan lengkap yang lebih baru dari dokumen ini.**
 
 1. Dokumen ini (konteks, aturan, status, langkah berikutnya).
 2. `DESAIN_EKSPERIMEN_COLAB_PRO.md` (folder yang sama): rencana induk. Bagian terpenting: §4 (desain B0 sampai B6), §5 (ablasi A1 sampai A7), §9 (9 fase) dan **§9.11 A sampai P** (catatan status berurutan; yang terbaru: J, K, L, M, N, O, P), §11 (gerbang G1 sampai G10).
 3. `AUDIT_LENGKAP_PROJEK_SIRAM.md`: temuan cacat v1 (alasan seluruh perbaikan).
+   - Tambahan: `siram/docs/masalah_dan_solusi.md` = katalog masalah, bukti, solusi, dan status (A sampai F) serta daftar klaim lama yang keliru. Baca ini sebelum mengubah apa pun di retrieval, metrik, prompt, atau runtime.
 4. `NLP_IR.pdf`: spesifikasi dosen (sumber kebenaran requirements).
 5. `siram/AGENTS.md`: aturan operasional ringkas di dalam repo.
 
@@ -41,7 +44,7 @@ Repo kode: `projek/siram` (git, cabang `feat/colab-pro-v2`, tag `v1-dev-only` pa
 **Mesin lokal:** Linux, RTX 4050 Laptop **6 GB VRAM**, RAM 31 GB, 28 thread. Python 3.12 di `siram/.venv`.
 
 ```bash
-cd /media/fatih/Data1/KULIAH/KULIAH/sains-data/smt5/nlp/projek/siram
+cd <folder projek>/siram
 .venv/bin/python -m unittest discover -s tests      # 348 tes, 2 dilewati (butuh folder PDF dataset)
 ruff check src tests scripts                         # ruff dari sistem; masih ada beberapa peringatan lama (cli.py, eval/__init__.py, dense.py, embedder.py, dua tes lama) yang BUKAN dari pekerjaan Fase 1-3
 .venv/bin/python scripts/build_prompt_registry.py --check
@@ -85,14 +88,14 @@ ruff check src tests scripts                         # ruff dari sistem; masih a
 | 1 | Data dan indeks: PII scrub, tanggal efektif, benchmark v1.1, embed 4 strategi, Qdrant, Index Gate | **Selesai** (G1 dan G4 hijau; Colab L4, hash cocok dengan laptop) |
 | 2 | Kode dan metrik: 2.1 filter query-side, 2.2 metrik IR, 2.3 metrik jawaban, 2.4 prompt dan preset, 2.5 reranker BGE + RRF, 2.6 generasi | **Selesai lokal** (G2, G3, G6; sisa verifikasi pada indeks nyata di Fase 4) |
 | 3 | Runtime Colab (vLLM), klien dua backend, ukur token, pengaman konteks, ADR-01, kesetaraan lokal | **Selesai** (kecuali melengkapi lock vLLM, §9) |
-| 4 | B0 sampai B3, A1, A2 di dev | **BERIKUTNYA** |
-| 5 | B4, A3, A6 (planner, kecukupan, verifier NLI mDeBERTa, kalibrasi) | belum |
+| 4 | B0 sampai B3, A1, A2 di dev | **Selesai 2026-12-20** (hasil resmi = rerun `phase4b`, cap 1024; A1 = `section_aware` sebagai tie-break biaya; gerbang pemotongan diubah menjadi ≤5% dengan pengecualian B3a; desain §9.11 Q) |
+| 5 | B4, A3, A6 (planner, kecukupan, verifier NLI mDeBERTa, kalibrasi) | **SEDANG BERJALAN**: 5.1 selesai + dijalankan di Colab; 5.2 selesai lokal (433 tes; desain §9.11 S); berikutnya notebook 04 di Colab (kalibrasi ambang), lalu 5.3 B4+A3+A6 |
 | 6 | B5, A4 (data v4 retrieval-matched, TRL SFT LoRA, 3 seed) | belum |
 | 7 | B6, A5, A7 | belum |
 | 8 | Red-team 20 kasus, serving lokal, tambahan | belum |
 | 9 | Gerbang, test ×3 dalam satu batch, laporan | belum |
 
-**Gerbang (detail di desain §11):** G1 hijau; G4 hijau; G2, G3, G6 lulus tes lokal; G5 sebagian (B0/B1 lulus); G9 sebagian (CHANGELOG v1.1 ada; paragraf Limitations belum); G10 sebagian (registry terisi, fixture red-team belum); G7 dan G8 belum.
+**Gerbang (detail di desain §11):** G1, G2, G4 hijau; G3, G6 lulus tes lokal; G5 sebagian (B0 sampai B3 dev lulus, B4 sampai B6 belum); G9 sebagian (CHANGELOG v1.1 ada; paragraf Limitations belum); G10 sebagian (registry terisi, fixture red-team belum); G7 dan G8 belum.
 
 ## 6. Keputusan kunci dan angka terukur
 
@@ -128,6 +131,20 @@ Temporal 0 pada keduanya (wajar: tanpa dokumen). Ketiga run nyaris identik (suhu
 
 **Kesetaraan lokal vs Colab (desain §9.11 P):** prompt/token identik; **4-bit mengubah keputusan abstain** (B1 abstain recall 1,0 vs 0,5); **server PEFT tanpa decoding terkendala membuat B0 jauh berbeda** (abstain 10 sampai 14 vs 3 sampai 4 dari 16). **Aturan: angka resmi B0 sampai B6 hanya dari Colab/vLLM; hasil lokal dilaporkan terpisah, tidak dicampur, tidak dipakai tuning.** Serving lokal memakai **BF16** (puncak VRAM 4,84 GB dari 6,14 untuk prompt B2 ±8,4 rb token; 12 sampai 23 detik per panggilan; 4-bit puncak 2,86 GB, 7 sampai 14 detik).
 
+**Hasil dev Fase 4 (Colab, 3 run; resmi = `phase4b`, cap 1024; detail desain §9.11 Q):**
+
+| | B0 | B1 | B2 | B3a | B3 (section_aware) |
+|---|---:|---:|---:|---:|---:|
+| Answerable F1 | 0,165 | 0,131 | 0,296 | 0,309 | 0,365 |
+| Composite | 0,186 | 0,224 | 0,409 | 0,420 | 0,482 |
+| Abstain recall | 0,25 | 0,50 | 0,75 | 0,75 | 0,83 |
+| Temporal | 0,00 | 0,00 | 0,25 | 0,50 | 0,83 |
+| Doc-evidence recall | 0,00 | 0,00 | 0,49 | 0,82 | 0,92 |
+| valid_rate | 1,00 | 1,00 | 1,00 | 0,94 | 1,00 |
+| keluaran terpotong (dari 48) | 0 | 0 | 2 | 4 | 0 |
+
+Hanya "B2 jauh di atas B1" dan kenaikan Doc-evidence recall yang kuat; selisih B3a−B2 dan B3−B3a ada di dalam derau (rerun identik bergeser sampai 0,037). A1 = `section_aware` sebagai tie-break biaya (performa seri). A2: BM25 jauh di atas dense; hybrid + rerank BGE + filter terbaik; filter hanya berpengaruh pada section_aware dan fixed_small. Pemotongan keluaran disebabkan penyalinan passage verbatim (bukan loop murni).
+
 ## 7. Pelajaran dan jebakan (jangan diulang)
 
 1. Benchmark `filters` bocor dari metadata dokumen gold; sudah ditutup (P2). Lima dari enam query "easy" yang hanya menyebut fakultas dulu diberi filter prodi.
@@ -143,43 +160,32 @@ Temporal 0 pada keduanya (wajar: tanpa dokumen). Ketiga run nyaris identik (suhu
 11. Pemeriksaan unit "oracle" (gold sebagai prediksi) harus bernilai 1,0 pada metrik headline; jangan mengubah metrik tanpa menjaga tes itu.
 12. Ketiga run (suhu 0,2, seed 42/43/44) hampir identik; laporkan sebagaimana adanya, jangan menyebutnya "variansi besar".
 
-## 8. Hal yang belum terbukti (verifikasi di Fase 4)
+## 8. Hal yang belum terbukti (setelah Fase 4)
 
-- Filter query-side pada payload Qdrant nyata (`prodi`, `kode_fakultas`, `jenjang` cocok? Index Gate sudah memastikan `prodi` bekerja).
-- BGE reranker sungguhan (unduh ±2,2 GB, memori dan latensi `max_length=1024`, kandidat 30).
-- Muat teks parent hierarchical dari berkas chunk di Colab; perilaku `expand_parent` end-to-end.
-- Efek prompt `b2_rag@v3` (few-shot berkonteks) pada keluaran model; berapa persen item memicu repair sitasi.
-- `Unsupported_Claim_Rate` (butuh penilai NLI independen; Fase 5).
-- Apakah penyebab dominan perbedaan B0 lokal vs Colab adalah mode JSON (dugaan kuat, belum dibuktikan terpisah; uji murah: B0 dev di Colab dengan JSON-mode dimatikan).
+- `Unsupported_Claim_Rate` (butuh penilai NLI independen; Fase 5.1).
+- Penyebab pasti gap B0 lokal vs Colab sudah terbukti sebagian: B0 tanpa `json_object` di Colab mereproduksi perilaku lokal (n_abstain 11/11/10 vs lokal 10/12/11), jadi mode JSON adalah penyebab utama. Sisanya (presisi, mesin) kecil dan belum diukur terpisah.
+- Penyebab Q075 (fixed_large gagal di semua mode hybrid; ada 3 versi mata kuliah yang sama, hanya 1 relevan): dugaan ambiguitas versi, belum diverifikasi.
+- Apakah batas panjang quote/answer lewat guided-JSON schema (`maxLength`) menghilangkan pemotongan tanpa merusak kualitas: belum dicoba (Fase 5).
+- Penjelasan penurunan Quote_Support B3 (section_aware): hipotesis (chunk pendek → parafrase), belum diuji.
+- BGE reranker, filter nyata, `expand_parent`, dan prompt `b2_rag@v3` dengan retrieval nyata sudah terbukti di Fase 4 (§9.11 Q).
 
-## 9. Pekerjaan sebelum dan untuk Fase 4
+## 9. Pekerjaan untuk Fase 5 dan seterusnya
 
-**Harus dibereskan dulu (kecil):**
-1. **Lengkapi lock vLLM** (sel Colab; hanya bila sesi hidup, kalau tidak otomatis terisi di notebook berikutnya): `uv pip freeze --python /content/vllm_env/bin/python` disimpan ke `outputs/manifests/pip_freeze_vllm_env.txt`, lalu catat `vllm_env_torch` dan hash di `environment_colab.lock.json`. Notebook 01 versi terbaru sudah memperbaikinya.
-2. **Bangun ulang paket kode**: `python scripts/pack_colab_inputs.py --zip-only --output ../colab_update --force`. Zip di `colab_update/` dan di Drive **usang** (dibuat sebelum penambahan pengaman `json_unenforced`); ganti `inputs/siram_repo.zip` di Drive.
-3. (Opsional) Uji B0 dev di Colab dengan JSON-mode dimatikan untuk memastikan penyebab selisih B0.
+**Langkah Colab berikutnya (5.2b):** ganti `inputs/siram_repo.zip` di Drive dengan `colab_update_p5/siram_repo.zip` (sudah memuat `entities.py`, `probe.py`), unggah `notebooks/04_Phase5_2_Adaptive_Calibration.ipynb`, jalankan sel 1, 2, 3 lalu P0 sampai P3 (retrieval saja, tanpa vLLM, tanpa test). Aturan pemilihan ambang ditulis di sel pertama notebook dan desain §9.11 S2; jangan diubah setelah melihat angka. Hasil: `manifests/phase5b_calibration.json`.
 
-**Rencana Fase 4 (rinci) di notebook baru `02_...` (Colab L4):**
-1. Mount Drive; ekstrak zip; pasang dependensi klien (seperti notebook 01).
-2. Pasang biner Qdrant v1.20.2 dan **pulihkan snapshot** (`tar xzf outputs/qdrant_snapshot_v1_1.tar.gz -C /content` setelah biner terpasang, tanpa sel `--recreate`; lihat bagian "Sesi baru" di notebook 00); pastikan 4 koleksi `siram_<strategi>_e5small_384` ada dan `points_count` sama dengan jumlah chunk.
-3. **Bangun ulang berkas chunk** di Colab (`python -m siram chunk ...`, seperti sel 4 notebook 00) dan cocokkan hash dengan `phase1_freeze.json` (chunk tidak ada di Drive).
-4. **A2** (`python -m siram eval-retrieval --split dev --mode {bm25,dense,hybrid_rrf,hybrid_rerank} --strategy <s> [--no-query-filters]`): pada qrels identik; varian filter dipisah. Jalankan **sebelum** memulai vLLM (GPU dipakai bersama BGE, e5, dan vLLM; atau turunkan `--gpu-memory-utilization` ke ±0,7).
-5. **A1**: 4 strategi chunking, termasuk groundedness lewat B2; pilih pemenang di dev dan **bekukan**.
-6. Nyalakan vLLM (sel notebook 01) lalu `generate` untuk `b0`, `b1`, `b2`, `b3a`, `b3 --strategy <pemenang>` di dev, 3 run, `--strict-context`; `eval-answer`; hitung delta B1−B0, B2−B1, B3a−B2, B3−B3a; simpan semuanya ke Drive `outputs/results/phase4/`.
-7. Gerbang: `n_context_overflow_risk = n_output_truncated = n_prompt_truncated = n_json_unenforced = 0`; digest sama; manifes lengkap.
-8. Analisis oleh agen: baca manifes dan `metrics.json` dari Drive; tulis status di desain §9.11 Q.
+**Fase 5 sisa:**
+- **5.2 B4 adaptive:** KODE SELESAI (planner `entity`, `calibrated_sufficiency`, retry 1×, atribusi, probe). Sisa: jalankan notebook 04 (pemilihan ambang di train, konfirmasi dev), tulis hasil ke desain §9.11 S dan `docs/masalah_dan_solusi.md` bagian I, lalu bekukan `sufficiency_threshold` di `AdaptiveConfig`/CLI.
+- **5.3 B4 end-to-end + A3 + A6** di Colab (dev ×3, `--strict-context`): A3 = B4 tanpa vs dengan verifier (tentukan ambang NLI); A6 = B3 vs B4 per slice, retry trigger rate dan gain, biaya per kualitas.
+- Temuan Fase 4 yang berlaku: repair sitasi jarang berguna; B4 tidak boleh bertumpu padanya.
+- Pemilih ambang/konfigurasi A3 dan A6 harus ditulis SEBELUM melihat angka.
 
-**Sesudahnya (ringkas, rincian di desain):** Fase 5 (verifier NLI mDeBERTa dengan jendela kalimat, kalibrasi sufficiency di dev, perbaikan planner, A3/A6; target `retry_rate` ≈0 di easy dan 30 sampai 50% di multi-hop/temporal); Fase 6 (data B5 v4 dari retriever nyata + distraktor, TRL SFT LoRA BF16 `r=16, alpha=32`, `max_seq_length ≥ 11.264`, seri tuning C0 sampai C7, 3 seed); Fase 7 (B6 dengan 4 tool read-only, `max_tool_steps=3`, `max_evidence_tokens`; A5; A7 dengan top_k 3/5/8); Fase 8 (20 fixture red-team, serving lokal BF16, evaluasi tumpukan lokal terpisah, kontribusi individu); Fase 9 (gerbang, test ×3, laporan).
+**Provenance (kecil):** `git_commit` kosong dan `generator.host` bawaan Ollama pada manifest (zip tanpa `.git`); perbaiki di `pack_colab_inputs.py`/runner saat sempat.
+
+**Sesudahnya (ringkas, rincian di desain):** Fase 6 (data B5 v4 dari retriever nyata + distraktor, TRL SFT LoRA BF16 `r=16, alpha=32`, `max_seq_length ≥ 11.264` atau ±9.216 karena A1 = section_aware, seri tuning C0 sampai C7, 3 seed); Fase 7 (B6 dengan 4 tool read-only, `max_tool_steps=3`, `max_evidence_tokens`; A5; A7 dengan top_k 3/5/8); Fase 8 (20 fixture red-team, serving lokal BF16, evaluasi tumpukan lokal terpisah, kontribusi individu); Fase 9 (gerbang, test ×3 dengan paired bootstrap per-query, laporan).
 
 ## 10. Berkas yang belum di-commit (pengguna yang meng-commit)
 
-`git status` (61 entri). Pengelompokan commit yang disarankan:
-
-- **Fase 1 data/indeks:** `.gitignore`, `src/siram/retrieval/qdrant_store.py`, `data/benchmark_v1_1/`, `data/phase1/`, `docs/pii_report.md`, `scripts/{build_benchmark_v1_1,compare_chunks,index_gate,pack_colab_inputs}.py`, `notebooks/colab/00_Setup_Patch_Index.ipynb`, `tests/{test_phase1_scripts,test_index_gate,test_repo_hygiene}.py`. Tag yang dinantikan pengguna: `v1.1-data`.
-- **Fase 2 kode/metrik:** `src/siram/retrieval/{query_filters.py,taxonomy_v1_1.json,api.py,reranker.py,sparse.py}`, `scripts/build_taxonomy.py`, `src/siram/eval/{ir_metrics,metrics,answer_metrics,report_b0_b1}.py`, `src/siram/generation/{prompts,fewshot,rag,adaptive,schema,config}.py`, `fewshot_v1.json`, `prompts/registry.yaml`, `scripts/{build_fewshot_v1,build_prompt_registry}.py`, `src/siram/generation/b5/{data,synthetic,config}.py`, `scripts/b5/prepare_data.py`, `pyproject.toml`, `docs/{b0_b1_harness,model_card}.md`, tes: `test_{query_filters,ir_metrics,answer_metrics_p12,prompts_p5_p7,reranker_p3,generation_p4,context_format}.py`, perubahan `test_b4_adaptive.py`, `test_b5_data.py`.
-- **Fase 3 runtime:** `src/siram/generation/{client,tokens,runner}.py`, `src/siram/generation/b5/server.py`, `src/siram/{config,cli}.py`, `scripts/measure_prompt_tokens.py`, `scripts/b5/serve.py`, `configs/b5/serve.yaml`, `docs/prompt_token_report.json`, `notebooks/colab/01_Runtime_vLLM_Smoke.ipynb`, `tests/{test_clients_p3,test_colab_notebook}.py`.
-
-(Beberapa berkas, mis. `cli.py`, `runner.py`, `config.py`, `rag.py`, tersentuh di lebih dari satu fase; pengguna boleh menggabungkan commit.)
+Commit Fase 1 sampai 4 sudah dibuat pemilik. Perubahan Fase 5.1 dan 5.2 (belum di-commit; 5.2 menambah `src/siram/generation/{entities,probe}.py`, `tests/test_adaptive_p52.py`, `notebooks/colab/04_Phase5_2_Adaptive_Calibration.ipynb`, dan mengubah `adaptive/nli/rag/runner/config.py`, `cli.py`, `tests/test_{b4_adaptive,colab_notebook}.py`): `src/siram/generation/nli.py` (baru), `src/siram/eval/claim_judge.py` (baru), `src/siram/{cli,config}.py`, `src/siram/generation/{adaptive,config,rag,runner,schema}.py`, `src/siram/eval/{answer_metrics,report_b0_b1}.py`, `tests/test_nli_p51.py` (baru), `tests/{test_b4_adaptive,test_eval_runner_fixes,test_colab_notebook}.py`, `notebooks/colab/03_Phase5_Verifier_Judge.ipynb` (baru), `docs/masalah_dan_solusi.md`, `AGENTS.md`. Tes terakhir: 433 lulus, 2 dilewati. Dokumen di luar git (kirim terpisah): `DESAIN_EKSPERIMEN_COLAB_PRO.md`, `AUDIT_LENGKAP_PROJEK_SIRAM.md`, berkas ini. Paket Colab terbaru: `colab_update_p5/` (di luar git).
 
 ## 11. Risiko dan ketidakpastian yang diketahui
 
